@@ -146,7 +146,33 @@ kubectl --context k3d-margin-watch -n margin-watch get events --sort-by=.lastTim
 
 ## 백업과 복원
 
-수동으로 한다(자동화 없음). **`down.sh`, PVC 삭제, 네임스페이스 삭제 전에 반드시 백업한다.** 파일은 저장소 밖 `margin-watch/local-data/` 에 둔다(저장소 안에 두면 실제 시세가 올라갈 수 있다). 아래 경로는 합성 예시다.
+### 자동 백업(U1, 2026-12 추가)
+
+무엇이 어디에 남는지: CronJob `pg-backup` 이 매일 06:30 KST(야간장 마감 뒤)에 DB 전체를 파일 하나로 만들어 클러스터 보관함(PVC `pg-backups`, 최근 7개)에 넣고, PC 의 예약 작업이 매일 16:15 에 저장소 밖 폴더로 복사한다(최근 30개). 보관함은 클러스터 안이라 `down.sh`·PVC 삭제·Docker 데이터 손상이면 DB 와 같이 사라지므로 PC 사본이 본체다. C: 디스크 고장은 막지 못한다.
+
+```bash
+helm install pg-backup deploy/helm/pg-backup --kube-context k3d-margin-watch -n margin-watch        # 미확인
+kubectl --context k3d-margin-watch -n margin-watch create job --from=cronjob/pg-backup pg-backup-manual-1   # 미확인: 지금 한 번
+kubectl --context k3d-margin-watch -n margin-watch logs job/pg-backup-manual-1                       # 미확인: backup done
+./deploy/backup/pull-backups.sh --dest "<margin-watch 폴더>/local-data/backups"                        # 미확인: PC 로 복사
+./deploy/backup/restore-rehearsal.sh --dump "<margin-watch 폴더>/local-data/backups/<파일>"              # 미확인: 복원 연습(장 닫힌 시간에만)
+```
+
+```powershell
+# 예약 작업 등록·해제(사용자가 원 저장소 체크아웃에서 한 번 실행, 관리자 권한 필요 없음. -WhatIf 로 미리 볼 수 있다)
+powershell -ExecutionPolicy Bypass -File deploy\backup\register-pull-task.ps1 -Dest "<margin-watch 폴더>\local-data\backups"   # 미확인
+powershell -ExecutionPolicy Bypass -File deploy\backup\unregister-pull-task.ps1                                             # 미확인
+```
+
+- **놓친 실행**: 06:30 에 PC 가 꺼져 있었으면 12시간 안(18:30 까지)에 켰을 때 한 번 만든다. 더 늦으면 건너뛴다. CronJob 을 만들기 전의 06:30 은 소급하지 않는다(Kubernetes 문서 'CronJob limitations', 1.32.5 소스). 절전에서 깬 경우는 미확인이다.
+- **실패를 어떻게 아나**: 백업 실패는 Slack 에 오지 않는다. 예약 작업의 마지막 결과(0 정상, 1 실패, 3 최근 06:30 이후 백업 없음)와 `pull-backups.log`, 켜기 점검표의 백업 파일 날짜로 본다. 18:30 뒤에 PC 를 켠 날은 3 이 정상이다.
+- 새 백업이 성공한 뒤에만 오래된 것을 지운다. 복사·대조가 하나라도 실패하면 PC 파일을 지우지 않는다. 대상 폴더가 git 작업 폴더 안이면 거절한다.
+- 복원 연습은 네임스페이스 `restore-check` 에서만 하고 끝나면 지운다. 실서버에는 읽기 전용으로 행 수만 묻는다. 시작과 끝의 원본 행 수가 다르면(장중) 실패한다.
+- 차트를 내려도 PVC `pg-backups` 는 남는다(`helm.sh/resource-policy: keep`).
+
+### 수동 백업
+
+자동 백업이 없거나 믿을 수 없을 때 쓴다. **`down.sh`, PVC 삭제, 네임스페이스 삭제 전에 반드시 백업한다.** 파일은 저장소 밖 `margin-watch/local-data/` 에 둔다(저장소 안에 두면 실제 시세가 올라갈 수 있다). 아래 경로는 합성 예시다.
 
 ```bash
 # 백업(확인함 2026-11-19, 합성 데이터)
