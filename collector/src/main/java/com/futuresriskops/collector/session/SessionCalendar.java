@@ -72,11 +72,12 @@ public final class SessionCalendar {
     private final Hours day;
     private final Hours night;
     private final NightTradeDate nightTradeDate;
+    private final Duration closingAuction;
     private final Map<LocalDate, String> holidays;
     private final Map<LocalDate, Override> overrides;
 
     public SessionCalendar(ZoneId zone, Hours day, Hours night, NightTradeDate nightTradeDate,
-                           Map<LocalDate, String> holidays, List<Override> overrides) {
+                           Duration closingAuction, Map<LocalDate, String> holidays, List<Override> overrides) {
         if (day.crossesMidnight()) {
             throw new IllegalArgumentException("day session must close after it opens: " + day);
         }
@@ -92,6 +93,7 @@ public final class SessionCalendar {
         this.day = day;
         this.night = night;
         this.nightTradeDate = nightTradeDate;
+        this.closingAuction = closingAuction;
         this.holidays = Map.copyOf(holidays);
         Map<LocalDate, Override> byDate = new HashMap<>();
         for (Override o : overrides) {
@@ -164,6 +166,15 @@ public final class SessionCalendar {
     /** 지금 세션 안인가. Day 3 의 collector_market_session_open 지표가 이 함수를 그대로 쓴다. */
     public boolean isOpen(Instant t) {
         return sessionAt(t).isPresent();
+    }
+
+    /**
+     * 지금 종가 단일가 구간인가: 세션 안이면서 마감까지 closing_auction_minutes 이하로 남았다(시작 포함, 마감 제외).
+     * 이 구간에는 체결이 없어도 정상이다. 마감 시각에서 거꾸로 세므로 특수 개장으로 마감이 옮겨지면 같이 옮겨진다.
+     * 지표 collector_closing_auction 이 이 함수를 그대로 쓴다. 주간·야간·특수일의 길이가 같다는 것은 관찰에 따른 가정이다(캘린더 파일 주석).
+     */
+    public boolean inClosingAuction(Instant t) {
+        return sessionAt(t).filter(w -> !t.isBefore(w.close().toInstant().minus(closingAuction))).isPresent();
     }
 
     /** t 이후(t 는 빼고)에 처음 열리는 세션. */
@@ -242,7 +253,8 @@ public final class SessionCalendar {
     /** 사람이 읽는 요약(시작 로그). */
     public String describe() {
         return "day " + day.open() + "-" + day.close() + ", night " + night.open() + "-" + night.close()
-                + " (+1d), night trade date " + nightTradeDate + ", " + holidays.size() + " holidays, "
+                + " (+1d), closing auction last " + closingAuction.toMinutes()
+                + " min, night trade date " + nightTradeDate + ", " + holidays.size() + " holidays, "
                 + overrides.size() + " overrides";
     }
 }

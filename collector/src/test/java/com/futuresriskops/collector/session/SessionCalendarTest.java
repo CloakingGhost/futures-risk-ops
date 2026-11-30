@@ -220,6 +220,74 @@ class SessionCalendarTest {
                 cal.nextOpen(kst("2026-11-20T16:00:00")).orElseThrow().open().toInstant());
     }
 
+    // ------------------------------------------------------------------ 종가 단일가
+
+    @Test
+    void theDayClosingAuctionIsTheLastTenMinutesOfTheSession() {
+        assertFalse(cal.inClosingAuction(kst("2026-10-28T15:34:59")));
+        assertTrue(cal.inClosingAuction(kst("2026-10-28T15:35:00")));
+        assertTrue(cal.inClosingAuction(kst("2026-10-28T15:44:59")));
+        assertFalse(cal.inClosingAuction(kst("2026-10-28T15:45:00")), "the session is closed");
+        assertFalse(cal.inClosingAuction(kst("2026-10-28T10:00:00")));
+    }
+
+    @Test
+    void theNightClosingAuctionIsTheLastTenMinutesOfTheNight() {
+        assertFalse(cal.inClosingAuction(kst("2026-10-28T05:49:59")));
+        assertTrue(cal.inClosingAuction(kst("2026-10-28T05:50:00")));
+        assertTrue(cal.inClosingAuction(kst("2026-10-28T05:59:59")));
+        assertFalse(cal.inClosingAuction(kst("2026-10-28T06:00:00")));
+        // 금요일 야간장은 토요일 아침에 끝난다
+        assertTrue(cal.inClosingAuction(kst("2026-10-31T05:55:00")));
+        assertFalse(cal.inClosingAuction(kst("2026-11-01T05:55:00")), "no night session on Saturday evening");
+    }
+
+    @Test
+    void theClosingAuctionMovesWithAnOverriddenClose() {
+        // 11/19 는 16:45 마감: 2026-11-19 에 고정 시각 규칙이 오탐을 낸 경우다
+        assertFalse(cal.inClosingAuction(kst("2026-11-19T15:40:00")), "the normal auction time is ordinary trading");
+        assertFalse(cal.inClosingAuction(kst("2026-11-19T16:34:59")));
+        assertTrue(cal.inClosingAuction(kst("2026-11-19T16:35:00")));
+        assertTrue(cal.inClosingAuction(kst("2026-11-19T16:44:59")));
+        assertFalse(cal.inClosingAuction(kst("2026-11-19T16:45:00")));
+    }
+
+    @Test
+    void closedSessionsHaveNoClosingAuction() {
+        assertFalse(cal.inClosingAuction(kst("2026-12-25T15:40:00")), "holiday");
+        assertFalse(cal.inClosingAuction(kst("2026-10-31T15:40:00")), "Saturday");
+        assertFalse(cal.inClosingAuction(kst("2026-11-21T05:55:00")), "the 11/20 night session is closed");
+    }
+
+    @Test
+    void theAuctionLengthComesFromTheCalendar() {
+        SessionCalendar five = TestCalendars.fromYaml(
+                TestCalendars.FIXED.replace("closing_auction_minutes: 10", "closing_auction_minutes: 5"));
+        assertFalse(five.inClosingAuction(kst("2026-10-28T15:39:59")));
+        assertTrue(five.inClosingAuction(kst("2026-10-28T15:40:00")));
+    }
+
+    @Test
+    void aMissingOrOutOfRangeAuctionLengthFailsAtStartup() {
+        assertThrows(IllegalArgumentException.class, () -> TestCalendars.fromYaml(
+                TestCalendars.FIXED.replace("closing_auction_minutes: 10\n", "")));
+        for (String bad : new String[] {"0", "-1", "31", "ten", "10.5", "\"10\""}) {
+            assertThrows(IllegalArgumentException.class, () -> TestCalendars.fromYaml(
+                    TestCalendars.FIXED.replace("closing_auction_minutes: 10", "closing_auction_minutes: " + bad)), bad);
+        }
+    }
+
+    /** 실제 설정 파일: 평일·야간·수능일(주간 마감 16:45) 종가 단일가. */
+    @Test
+    void repositoryCalendarHasTheClosingAuctions() {
+        SessionCalendar real = TestCalendars.standard();
+        assertTrue(real.inClosingAuction(kst("2026-12-01T15:35:00")));
+        assertFalse(real.inClosingAuction(kst("2026-12-01T15:34:59")));
+        assertTrue(real.inClosingAuction(kst("2026-12-02T05:50:00")));
+        assertTrue(real.inClosingAuction(kst("2026-11-19T16:40:00")));
+        assertFalse(real.inClosingAuction(kst("2026-11-19T15:40:00")));
+    }
+
     // ------------------------------------------------------------------ YAML
 
     @Test

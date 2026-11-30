@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
@@ -25,8 +26,11 @@ import java.util.Set;
  */
 public final class SessionCalendarYaml {
 
-    private static final Set<String> TOP_KEYS = Set.of("timezone", "regular", "night_trade_date", "holidays",
-            "overrides");
+    private static final Set<String> TOP_KEYS = Set.of("timezone", "regular", "closing_auction_minutes",
+            "night_trade_date", "holidays", "overrides");
+
+    /** 이보다 길면 오타로 본다. 길수록 '장중 체결 수신 중단' 알람을 오래 막기 때문이다. */
+    private static final int MAX_CLOSING_AUCTION_MINUTES = 30;
 
     private SessionCalendarYaml() {
     }
@@ -51,6 +55,7 @@ public final class SessionCalendarYaml {
         JsonNode regular = required(root, "regular");
         SessionCalendar.Hours day = hours(required(regular, "day"), "regular.day");
         SessionCalendar.Hours night = hours(required(regular, "night"), "regular.night");
+        Duration closingAuction = closingAuction(required(root, "closing_auction_minutes"));
         SessionCalendar.NightTradeDate rule;
         try {
             rule = SessionCalendar.NightTradeDate.valueOf(text(root, "night_trade_date").toUpperCase(Locale.ROOT));
@@ -86,7 +91,15 @@ public final class SessionCalendarYaml {
             }
             overrides.add(new SessionCalendar.Override(d, o.path("reason").asText(""), sessions));
         }
-        return new SessionCalendar(zone, day, night, rule, holidays, overrides);
+        return new SessionCalendar(zone, day, night, rule, closingAuction, holidays, overrides);
+    }
+
+    private static Duration closingAuction(JsonNode v) {
+        if (!v.isInt() || v.asInt() < 1 || v.asInt() > MAX_CLOSING_AUCTION_MINUTES) {
+            throw new IllegalArgumentException("closing_auction_minutes must be a whole number from 1 to "
+                    + MAX_CLOSING_AUCTION_MINUTES + " but was '" + v.asText() + "'");
+        }
+        return Duration.ofMinutes(v.asInt());
     }
 
     private static JsonNode required(JsonNode node, String key) {

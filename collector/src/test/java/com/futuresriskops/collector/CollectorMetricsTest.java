@@ -37,7 +37,7 @@ import okhttp3.mockwebserver.MockWebServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
-/** 지표 10종이 Prometheus 출력에 나오고, 값이 기존 카운터(로그 ingest stats)와 같은지 시뮬레이터로 본다. DB 는 쓰지 않는다. */
+/** 지표 11종이 Prometheus 출력에 나오고, 값이 기존 카운터(로그 ingest stats)와 같은지 시뮬레이터로 본다. DB 는 쓰지 않는다. */
 class CollectorMetricsTest {
 
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
@@ -53,7 +53,8 @@ class CollectorMetricsTest {
             "collector_market_session_open",
             "collector_token_expiry_timestamp_seconds",
             "collector_last_trade_received_timestamp_seconds",
-            "collector_daily_close_last_success_timestamp_seconds");
+            "collector_daily_close_last_success_timestamp_seconds",
+            "collector_closing_auction");
 
     private final List<AutoCloseable> open = new ArrayList<>();
     private final PrometheusMeterRegistry registry = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
@@ -105,7 +106,7 @@ class CollectorMetricsTest {
     }
 
     @Test
-    void scrapeHasAllTenNamesAndTheValuesFollowTheExistingCounters() throws Exception {
+    void scrapeHasAllElevenNamesAndTheValuesFollowTheExistingCounters() throws Exception {
         Clock clock = runningFrom("2026-11-02T10:00:00"); // 월요일 주간장
         SimulatorServer s = simulator(clock);
         AtomicLong quotes = new AtomicLong();
@@ -194,6 +195,28 @@ class CollectorMetricsTest {
         assertEquals(1, gauge(CollectorMetrics.MARKET_SESSION_OPEN), "night session");
         clock.set(kst("2026-12-25T10:00:00"));
         assertEquals(0, gauge(CollectorMetrics.MARKET_SESSION_OPEN), "holiday in the test calendar");
+    }
+
+    @Test
+    void closingAuctionFollowsTheCalendarIncludingASpecialClose() {
+        IngestServiceTest.MutableClock clock = new IngestServiceTest.MutableClock(kst("2026-11-02T15:34:59"));
+        IngestService svc = new IngestService(IngestServiceTest.props(1, false, Duration.ofSeconds(5)),
+                TestCalendars.fixed(), List::size, new OkHttpClient(), Map.of(), clock);
+        open.add(svc::stop);
+        new CollectorMetrics(svc).bindTo(registry);
+
+        assertEquals(0, gauge(CollectorMetrics.CLOSING_AUCTION), "ordinary trading");
+        clock.set(kst("2026-11-02T15:35:00"));
+        assertEquals(1, gauge(CollectorMetrics.CLOSING_AUCTION), "day closing auction");
+        assertEquals(1, gauge(CollectorMetrics.MARKET_SESSION_OPEN), "the session is still open");
+        clock.set(kst("2026-11-02T15:45:00"));
+        assertEquals(0, gauge(CollectorMetrics.CLOSING_AUCTION), "closed");
+        clock.set(kst("2026-11-03T05:50:00"));
+        assertEquals(1, gauge(CollectorMetrics.CLOSING_AUCTION), "night closing auction");
+        clock.set(kst("2026-11-19T15:40:00"));
+        assertEquals(0, gauge(CollectorMetrics.CLOSING_AUCTION), "late close day: the normal time is ordinary trading");
+        clock.set(kst("2026-11-19T16:40:00"));
+        assertEquals(1, gauge(CollectorMetrics.CLOSING_AUCTION), "late close day: the auction moves with the close");
     }
 
     @Test
