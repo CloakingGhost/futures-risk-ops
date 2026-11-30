@@ -33,6 +33,7 @@ command -v kubectl >/dev/null 2>&1 || die "'kubectl' is not in PATH"
 
 PROM=/api/v1/namespaces/monitoring/services/kube-prometheus-stack-prometheus:9090/proxy
 AM=/api/v1/namespaces/monitoring/services/kube-prometheus-stack-alertmanager:9093/proxy
+AM_POD=alertmanager-kube-prometheus-stack-alertmanager-0
 kc() { kubectl --context "$CONTEXT" --request-timeout=30s "$@"; }
 
 tmp="$(mktemp -d)"
@@ -85,18 +86,18 @@ if [ "$SEND" != 1 ]; then
 fi
 
 ends="$(date -u -d '+2 minutes' +%Y-%m-%dT%H:%M:%SZ)"
+# 파드 안 amtool 로 넣는다. `kubectl create --raw` 는 Content-Type 을 붙이지 않아 Alertmanager 가 415 로 거절했다(2026-12-01 확인).
+# 이름과 심각도는 영문·숫자뿐이어야 한다(스크립트에 그대로 들어간다)
 {
-    printf '['
-    sep=""
+    echo 'set -e'
     while read -r name severity; do
-        printf '%s{"labels":{"alertname":"%s","job":"drill","severity":"%s"},' "$sep" "$name" "$severity"
-        printf '"annotations":{"summary":"[시험] %s","description":"알람 전달 시험이다. 실제 장애가 아니며 몇 분 뒤 해소 알림이 온다."},"endsAt":"%s"}' "$name" "$ends"
-        sep=","
+        [[ "$name $severity" =~ ^[A-Za-z0-9]+\ [a-z]+$ ]] || die "unexpected alert name or severity in $RULES"
+        printf "amtool --alertmanager.url=http://127.0.0.1:9093 --no-version-check alert add alertname=%s job=drill severity=%s --end=%s --annotation='summary=\"[시험] %s\"' --annotation='description=\"알람 전달 시험이다. 실제 장애가 아니며 몇 분 뒤 해소 알림이 온다.\"'\n" \
+            "$name" "$severity" "$ends" "$name"
     done < "$tmp/alerts.txt"
-    printf ']'
-} > "$tmp/body.json"
+} > "$tmp/send.sh"
 echo "== sending 8 drill alerts at $(TZ=KST-9 date '+%Y-%m-%d %H:%M:%S') KST"
-kc create --raw "$AM/api/v2/alerts" -f - < "$tmp/body.json" > /dev/null || die "Alertmanager rejected the drill alerts"
+kc -n monitoring exec -i "$AM_POD" -c alertmanager -- sh -s < "$tmp/send.sh" || die "Alertmanager rejected the drill alerts"
 
 for _ in $(seq 1 "$MAX_POLLS"); do
     sleep "$POLL_SECONDS"

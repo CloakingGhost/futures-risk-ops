@@ -21,7 +21,8 @@ case "$*" in
             echo '{"status":"success","data":{"resultType":"vector","result":[{"metric":{"job":"synthetic"},"value":[1,"1"]}]}}'
         fi ;;
     *"/api/v2/alerts?active"*) echo "[${FAKE_ACTIVE:+{\"labels\":{\"alertname\":\"$FAKE_ACTIVE\"\}\}}]" ;;
-    *"create --raw "*"/api/v2/alerts -f -"*) cat > "$d/body.json"; [ -z "${FAKE_REJECT:-}" ] || exit 1 ;;
+    *"create --raw"*) echo "fake kubectl: 415 UnsupportedMediaType" >&2; exit 1 ;;
+    *"exec -i alertmanager-"*" -c alertmanager -- sh -s") cat > "$d/body.json"; [ -z "${FAKE_REJECT:-}" ] || exit 1 ;;
     *"/metrics")
         n=100; f=0
         if [ -e "$d/body.json" ]; then
@@ -65,11 +66,12 @@ run --send
 check "exit 0" is "$RC" 0
 for name in CollectorNoTradeInSession CollectorIngestLatencyP95High CollectorReconnectsFrequent CollectorMissingVolume \
     CollectorDailyCloseStale NodeDiskUsageHigh DbConnectionsHigh PodRestartingRepeatedly; do
-    check "$name" grep -q "\"alertname\":\"$name\",\"job\":\"drill\",\"severity\":\"\(critical\|warning\)\"},\"annotations\":{\"summary\":\"\[시험\] $name\"" "$FAKE_DIR/body.json"
+    check "$name" grep -qE "alert add alertname=$name job=drill severity=(critical|warning) --end=[0-9T:-]+Z --annotation='summary=.\[시험\] $name.'" "$FAKE_DIR/body.json"
 done
-check "exactly 8" is "$(grep -o alertname "$FAKE_DIR/body.json" | wc -l | tr -d ' ')" 8
-check "8 end times" is "$(grep -oE '"endsAt":"[0-9T:-]+Z"' "$FAKE_DIR/body.json" | wc -l | tr -d ' ')" 8
-check "two critical rules" is "$(grep -o '"severity":"critical"' "$FAKE_DIR/body.json" | wc -l | tr -d ' ')" 2
+check "the script that runs in the pod is valid sh" sh -n "$FAKE_DIR/body.json"
+check "exactly 8" is "$(grep -o alertname= "$FAKE_DIR/body.json" | wc -l | tr -d ' ')" 8
+check "8 end times" is "$(grep -oE -- '--end=[0-9T:-]+Z' "$FAKE_DIR/body.json" | wc -l | tr -d ' ')" 8
+check "two critical rules" is "$(grep -o 'severity=critical' "$FAKE_DIR/body.json" | wc -l | tr -d ' ')" 2
 check "email counter is ignored" grep -q 'sent +16, failed +0' "$OUT"
 
 new_case "only some notifications -> fails"
