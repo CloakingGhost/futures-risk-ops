@@ -10,6 +10,8 @@
 #   수집      collector·risk 차트의 ServiceMonitor: 기본값에서는 안 나오고, 켜고 CRD 가 있을 때만 나온다(포트·경로 확인)
 #   비밀      스택 values 에 비밀번호·웹훅 같은 값이 없다(Grafana 는 Secret 이름만)
 #   Slack     create-slack-secret.sh 시험(가짜 kubectl, 합성값): 값이 출력·인자에 안 나오고, 형식이 틀리면 실패, 임시 파일이 안 남는다
+#   런북      알람 8개마다 docs/runbooks/<알람 이름>.md 가 있고 5개 절(증상/확인 명령/조치/되돌리기/보고 대상)이 있다
+#   시험      drill-alerts.sh 시험(가짜 kubectl, 아무것도 보내지 않는다)
 #   기존      deploy/helm/check.sh 가 그대로 통과한다
 # Docker 가 없거나 꺼져 있으면 이유를 알리고 실패한다(promtool 을 Docker 로 돌리므로).
 set -euo pipefail
@@ -46,6 +48,19 @@ trap 'rm -rf "$tmp"' EXIT
 
 echo "== create-slack-secret.sh test (fake kubectl, synthetic values)"
 bash deploy/monitoring/test-create-slack-secret.sh
+
+echo "== drill-alerts.sh test (fake kubectl, nothing is sent)"
+bash deploy/monitoring/test-drill-alerts.sh
+
+echo "== runbooks: one per alert, five sections each"
+for name in $EXPECTED_ALERTS; do
+    book="docs/runbooks/$name.md"
+    [ -f "$book" ] || fail "$book is missing"
+    for section in '증상' '확인 명령' '조치' '되돌리기' '보고 대상'; do
+        grep -qx "## $section" "$book" || fail "$book has no '## $section' section"
+    done
+    grep -q "($name.md)" docs/runbooks/README.md || fail "docs/runbooks/README.md does not list $name"
+done
 
 echo "== promtool check rules"
 promtool check rules "$RULES"

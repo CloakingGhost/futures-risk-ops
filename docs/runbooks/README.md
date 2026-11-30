@@ -1,0 +1,55 @@
+# 알람 런북
+
+알람이 울리면 이 폴더에서 알람 이름과 같은 파일을 연다. 순서는 증상 → 확인 명령 → 조치 → 되돌리기 → 보고 대상이다. 알람 규칙은 `deploy/helm/margin-watch-rules/files/margin-watch.rules.yaml`.
+
+| # | 알람 | 뜻 |
+|---|---|---|
+| ① | [CollectorNoTradeInSession](CollectorNoTradeInSession.md) | 장중 체결 수신 중단 |
+| ② | [CollectorIngestLatencyP95High](CollectorIngestLatencyP95High.md) | 체결 적재 지연 |
+| ③ | [CollectorReconnectsFrequent](CollectorReconnectsFrequent.md) | 재접속이 잦음 |
+| ④ | [CollectorMissingVolume](CollectorMissingVolume.md) | 끊긴 동안 체결 누락 |
+| ⑤ | [NodeDiskUsageHigh](NodeDiskUsageHigh.md) | 디스크 사용량 48GB 초과 |
+| ⑥ | [DbConnectionsHigh](DbConnectionsHigh.md) | DB 연결 풀 80% 초과 |
+| ⑦ | [PodRestartingRepeatedly](PodRestartingRepeatedly.md) | 파드 반복 재시작 |
+| ⑧ | [CollectorDailyCloseStale](CollectorDailyCloseStale.md) | 일봉 수집이 4일 넘게 멈춤 |
+
+**공통 원칙**: 장중(08:45~15:45, 18:00~06:00)에는 collector 를 건드리지 않는다(이미 수집이 멈춘 경우만 예외). PVC·DB 를 지우지 않는다. 확인 명령은 읽기만 한다.
+
+## 준비 명령 (Git Bash)
+
+```bash
+export MSYS_NO_PATHCONV=1
+K="kubectl --context k3d-margin-watch"
+q() { $K get --raw "/api/v1/namespaces/monitoring/services/kube-prometheus-stack-prometheus:9090/proxy/api/v1/query?query=$(printf %s "$1" | od -An -v -tx1 | tr -d ' \n' | sed 's/../%&/g')"; echo; }
+$K -n margin-watch get pods     # 여기서 막히면 Docker 가 꺼진 것이다
+```
+
+`q` 는 Prometheus 에 한 번 묻는다. 결과의 `value` 두 번째 값이 답이고 `"result":[]` 는 '해당 없음'이다.
+
+## PC 켜기 점검표
+
+Docker 자동 시작은 켜지 않는다(사용자 결정 2026-11-30). PC 를 켜거나 절전에서 깨운 뒤 순서대로 본다. PC 를 꺼 둔 시간의 공백은 장애로 보지 않는다.
+
+1. Docker Desktop 을 켠다.
+2. 파드가 모두 Running: `$K get pods -A`
+3. 장 시간이면 구독 로그: `$K -n margin-watch logs deploy/collector --tail=20` 에 `state=SUBSCRIBED`. 장이 닫혔으면 `session gate closed`.
+4. 백업 파일 날짜: PC 의 백업 폴더에 오늘(06:30 을 넘겼으면) 파일이 있는지, 없으면 예약 작업 결과와 `pull-backups.log`([deploy-k3d.md](../deploy-k3d.md) 의 '백업과 복원').
+5. 울리는 알람: `q 'ALERTS{alertstate="firing"}'` 에 `Watchdog` 만 있다.
+
+## 알람이 보지 못하는 것(사각지대)
+
+고치지 않기로 하고 적어 둔 것이다(사용자 결정 2026-11-30). 상시 서버에서도 생기므로 v0.1 전에 다시 본다([open-items.md](../history/open-items.md)).
+
+- (가) collector 가 시작한 뒤 **체결을 한 번도 받지 못하면** ① 이 울리지 않는다(값 0 을 '아직 없음'으로 본다).
+- (나) collector 가 **죽어서 지표가 사라지면** ①~④·⑧ 이 울리지 않는다. 스택 기본 알람 `TargetDown` 이 보지만 **Slack 으로는 오지 않는다**. 되풀이해 죽을 때만 ⑦ 이 온다.
+- PC·Docker 가 꺼지면 Prometheus 도 꺼져 아무 알람도 오지 않는다.
+- 백업 실패는 Slack 에 오지 않는다. 예약 작업 결과와 점검표로 본다.
+- ⑥ risk 는 DB 를 한 번 쓰기 전에는 지표가 없다. ⑧ 은 재시작하면 0 부터 다시 센다.
+
+## 알람 시험
+
+`./deploy/monitoring/drill-alerts.sh`(확인만), `--send`(Slack 에 시험 알람 8개와 해소 8개). 보내기 전에 채널을 보는 사람에게 알린다. 요약에 `[시험]` 이 붙은 것은 시험이다.
+
+## 보고 대상
+
+운영자 본인(이 PC 의 주인)과 Slack `#alerts`. 밖으로 보고할 곳은 없다.
