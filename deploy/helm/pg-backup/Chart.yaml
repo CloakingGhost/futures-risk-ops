@@ -1,0 +1,6 @@
+apiVersion: v2
+name: pg-backup
+description: postgres 를 매일 pg_dump 로 백업하는 CronJob 과 백업 보관용 PVC. 파일을 PC 로 꺼내는 것은 deploy/backup/pull-backups.sh 가 한다.
+type: application
+version: 0.1.0
+appVersion: "16"

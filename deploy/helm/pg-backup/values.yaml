@@ -1,0 +1,31 @@
+# pg-backup 차트 값. 이름(CronJob pg-backup, PVC pg-backups)과 DB(postgres:5432/futures_risk_ops)는 값이 아니다.
+# 비밀번호 같은 값은 받지 않는다(values.schema.json 이 모르는 키를 거절한다).
+
+# 서버와 같은 주 버전이어야 한다(pg_dump 는 자기보다 새 서버를 덤프하지 못한다).
+image:
+  repository: postgres
+  tag: "16"
+  pullPolicy: IfNotPresent
+
+# Secret 은 이름만 받는다. 키: POSTGRES_USER, POSTGRES_PASSWORD
+secretName: postgres-credentials
+
+# 매일 06:30 KST(야간장 06:00 마감 뒤). 일정·시간대·놓친 실행 기한은 함께 바뀌어야 해서 한곳에 둔다.
+schedule: "30 6 * * *"
+timeZone: Asia/Seoul
+# 06:30 에 PC 가 꺼져 있었으면 12시간 안에(18:30 까지) 켰을 때 한 번 만든다. 더 늦으면 건너뛰고 다음 06:30 을 기다린다.
+startingDeadlineSeconds: 43200
+
+# 보관함에 남길 개수. 새 백업이 성공한 뒤에만 오래된 것을 지운다.
+keep: 7
+
+# local-path 는 reclaim Delete 라서 PVC 를 지우면 백업도 사라지고, 크기는 강제되지 않는다(요청 값일 뿐이다).
+storage:
+  size: 2Gi
+  storageClassName: local-path
+
+resources:
+  requests:
+    memory: 64Mi
+  limits:
+    memory: 256Mi

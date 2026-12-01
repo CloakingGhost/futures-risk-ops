@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pg-backup-script
+  labels:
+    app.kubernetes.io/name: pg-backup
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/part-of: margin-watch
+data:
+  backup.sh: |
+    {{- .Files.Get "files/backup.sh" | replace "\r\n" "\n" | nindent 4 }}

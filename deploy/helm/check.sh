@@ -10,6 +10,7 @@
 #   risk       probe(8082), collector 와 같은 리소스, DB 계정은 secretKeyRef 만
 #   postgres   StatefulSet replicas 1(values 로 바꿀 수 없음), serviceName·Service 이름 postgres:5432, PVC 템플릿 data, 이미지 postgres:16,
 #              exec pg_isready probe, DB 계정은 secretKeyRef 만(비밀번호 값을 넘기면 거절)
+#   pg-backup  CronJob 06:30 Asia/Seoul·놓친 실행 12시간·Forbid, PVC 는 차트를 내려도 남음, 계정은 secretKeyRef 만, 백업 스크립트 시험
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -26,6 +27,9 @@ command -v helm >/dev/null 2>&1 || fail "'helm' is not in PATH (see docs/ops-log
 echo "== create-secrets.sh test (fake kubectl, synthetic values)"
 bash ../k3d/test-create-secrets.sh
 
+echo "== backup scripts test (fake kubectl, helm, pg_dump; synthetic values)"
+bash ../backup/test-backup-scripts.sh
+
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
@@ -33,11 +37,13 @@ echo "== helm lint"
 helm lint collector --set-file sessionCalendar="$CALENDAR"
 helm lint risk
 helm lint postgres
+helm lint pg-backup
 
 echo "== helm template"
 helm template collector collector --set-file sessionCalendar="$CALENDAR" > "$tmp/collector.yaml"
 helm template risk risk > "$tmp/risk.yaml"
 helm template postgres postgres > "$tmp/postgres.yaml"
+helm template pg-backup pg-backup > "$tmp/pg-backup.yaml"
 helm template collector collector --set-file sessionCalendar="$CALENDAR" --show-only templates/deployment.yaml > "$tmp/collector-deployment.yaml"
 helm template risk risk --show-only templates/deployment.yaml > "$tmp/risk-deployment.yaml"
 
@@ -106,16 +112,35 @@ grep -q 'memory: 256Mi' "$tmp/postgres-statefulset.yaml" || fail "postgres reque
 grep -q 'memory: 1Gi' "$tmp/postgres-statefulset.yaml" || fail "postgres limits.memory is not 1Gi"
 grep -q 'terminationGracePeriodSeconds: 60' "$tmp/postgres-statefulset.yaml" || fail "postgres terminationGracePeriodSeconds is not 60"
 
+echo "== pg-backup: schedule, missed runs, storage, script"
+helm template pg-backup pg-backup --show-only templates/cronjob.yaml > "$tmp/pg-backup-cronjob.yaml"
+helm template pg-backup pg-backup --show-only templates/pvc.yaml > "$tmp/pg-backup-pvc.yaml"
+grep -qx 'kind: CronJob' "$tmp/pg-backup-cronjob.yaml" || fail "pg-backup is not a CronJob"
+grep -qx '  schedule: "30 6 \* \* \*"' "$tmp/pg-backup-cronjob.yaml" || fail "pg-backup schedule is not 06:30"
+grep -qx '  timeZone: "Asia/Seoul"' "$tmp/pg-backup-cronjob.yaml" || fail "pg-backup timeZone is not Asia/Seoul"
+grep -qx '  startingDeadlineSeconds: 43200' "$tmp/pg-backup-cronjob.yaml" || fail "pg-backup startingDeadlineSeconds is not 12h"
+grep -qx '  concurrencyPolicy: Forbid' "$tmp/pg-backup-cronjob.yaml" || fail "pg-backup concurrencyPolicy is not Forbid"
+grep -q 'image: "postgres:16"' "$tmp/pg-backup-cronjob.yaml" || fail "pg-backup image is not postgres:16"
+grep -A1 'name: BACKUP_KEEP' "$tmp/pg-backup-cronjob.yaml" | grep -q 'value: "7"' || fail "pg-backup does not keep 7"
+grep -q 'runAsNonRoot: true' "$tmp/pg-backup-cronjob.yaml" || fail "pg-backup runs as root"
+grep -qx '    helm.sh/resource-policy: keep' "$tmp/pg-backup-pvc.yaml" || fail "pg-backup PVC would be deleted on uninstall"
+grep -q 'storage: 2Gi' "$tmp/pg-backup-pvc.yaml" || fail "pg-backup PVC size is not 2Gi"
+grep -q 'pg_restore --list' "$tmp/pg-backup.yaml" || fail "pg-backup script is missing from the ConfigMap"
+for opt in password=x user=x concurrencyPolicy=Allow keep=0 startingDeadlineSeconds=5; do
+    if helm template pg-backup pg-backup --set "$opt" >/dev/null 2>&1; then fail "pg-backup accepted --set $opt"; fi
+done
+
 echo "== secrets are only referenced, never written (absolute rule 2)"
 # 키·DB 계정 환경변수 바로 다음 줄이 'value:' 이면 값을 직접 쓴 것이다. 'valueFrom:'(secretKeyRef)여야 한다
-for file in collector-deployment.yaml risk-deployment.yaml postgres.yaml; do
-    if grep -A1 -E '^ +- name: (POSTGRES_USER|POSTGRES_PASSWORD|KIS_APP_KEY|KIS_APP_SECRET|KIS_PAPER_APP_KEY|KIS_PAPER_APP_SECRET)$' "$tmp/$file" | grep -qE '^ +value:'; then
+for file in collector-deployment.yaml risk-deployment.yaml postgres.yaml pg-backup.yaml; do
+    if grep -A1 -E '^ +- name: (PGUSER|PGPASSWORD|POSTGRES_USER|POSTGRES_PASSWORD|KIS_APP_KEY|KIS_APP_SECRET|KIS_PAPER_APP_KEY|KIS_PAPER_APP_SECRET)$' "$tmp/$file" | grep -qE '^ +value:'; then
         fail "$file writes a credential as a plain value (use secretKeyRef)"
     fi
 done
 grep -q 'secretKeyRef' "$tmp/collector-deployment.yaml" || fail "collector has no secretKeyRef"
 grep -q 'secretKeyRef' "$tmp/risk-deployment.yaml" || fail "risk has no secretKeyRef"
 grep -q 'secretKeyRef' "$tmp/postgres-statefulset.yaml" || fail "postgres has no secretKeyRef"
+[ "$(grep -c 'secretKeyRef' "$tmp/pg-backup-cronjob.yaml")" = 2 ] || fail "pg-backup must read both DB credentials from the Secret"
 # 모의투자 프로필은 모의투자 키 이름을, 실전은 실전 키 이름만 읽는다
 helm template collector collector --set-file sessionCalendar="$CALENDAR" --set profile=kis-paper --show-only templates/deployment.yaml > "$tmp/paper.yaml"
 grep -q 'key: KIS_PAPER_APP_KEY' "$tmp/paper.yaml" || fail "kis-paper profile does not read KIS_PAPER_APP_KEY"
