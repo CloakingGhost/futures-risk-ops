@@ -15,6 +15,7 @@ public final class TestCalendars {
             regular:
               day:   { open: "08:45", close: "15:45" }
               night: { open: "18:00", close: "06:00" }
+            closing_auction_minutes: 10
             night_trade_date: next_trading_day
             holidays:
               - { date: 2026-12-25, name: test holiday }

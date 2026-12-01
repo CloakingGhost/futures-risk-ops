@@ -316,6 +316,11 @@ public class IngestService implements SmartLifecycle {
         return calendar.isOpen(clock.instant());
     }
 
+    /** 세션 캘린더로 본 '지금 종가 단일가인가'(체결이 없어도 정상인 구간). */
+    public boolean inClosingAuction() {
+        return calendar.inClosingAuction(clock.instant());
+    }
+
     /** 지금 접속키의 만료 시각(가정한 유효기간으로 계산). 아직 받지 않았거나 시뮬레이터면 비어 있다. */
     public Optional<Instant> approvalKeyExpiresAt() {
         return keys.expiresAt();

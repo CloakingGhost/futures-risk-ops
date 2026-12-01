@@ -110,7 +110,7 @@ public class CollectorApplication {
                 http, System.getenv(), collectorClock(props, calendar, Clock.systemUTC()));
     }
 
-    /** 지표 10종(docs/metrics.md). 스프링이 Prometheus 레지스트리에 붙이고 /actuator/prometheus 로 내보낸다. */
+    /** 지표 11종(docs/metrics.md). 스프링이 Prometheus 레지스트리에 붙이고 /actuator/prometheus 로 내보낸다. */
     @Bean
     @ConditionalOnProperty(prefix = "collector", name = "enabled", havingValue = "true")
     CollectorMetrics collectorMetrics(IngestService ingest, ObjectProvider<DailyCloseJob> dailyClose) {

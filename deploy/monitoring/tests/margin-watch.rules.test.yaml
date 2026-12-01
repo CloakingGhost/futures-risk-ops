@@ -6,6 +6,8 @@
 #   22020 = 06:07:00 UTC = 15:07 KST     23700 = 06:35:00 UTC = 15:35 KST (주간 종가 단일가 시작)
 #   24300 = 06:45:00 UTC = 15:45 KST (주간 종가 단일가 끝, 첫 체결)
 #   75000 = 20:50:00 UTC = 05:50 KST (야간 종가 단일가 시작)   75600 = 21:00:00 UTC = 06:00 KST (끝)
+#   27300 = 07:35:00 UTC = 16:35 KST (주간 마감이 1시간 늦은 날의 종가 단일가 시작)   27900 = 07:45:00 UTC = 16:45 KST (끝)
+# 종가 단일가는 시각이 아니라 collector_closing_auction 지표로만 안다(collector 가 세션 캘린더로 계산해 내보낸다).
 rule_files:
   - ../../helm/margin-watch-rules/files/margin-watch.rules.yaml
 
@@ -19,6 +21,8 @@ tests:
     input_series:
       - series: 'collector_market_session_open{job="collector",instance="10.42.0.10:8081"}'
         values: '1+0x3000'
+      - series: 'collector_closing_auction{job="collector",instance="10.42.0.10:8081"}'
+        values: '0+0x789 1+0x19 0+0x1689 1+0x19 0+0x480'
       - series: 'collector_last_trade_received_timestamp_seconds{job="collector",instance="10.42.0.10:8081"}'
         values: '0+30x3000'   # 값이 늘 현재 시각과 같다 = 막 체결을 받았다
     alert_rule_test:
@@ -31,6 +35,8 @@ tests:
     input_series:
       - series: 'collector_market_session_open{job="collector",instance="10.42.0.10:8081"}'
         values: '1+0x3000'
+      - series: 'collector_closing_auction{job="collector",instance="10.42.0.10:8081"}'
+        values: '0+0x3000'
       - series: 'collector_last_trade_received_timestamp_seconds{job="collector",instance="10.42.0.10:8081"}'
         values: '22020+0x3000'   # 마지막 체결 06:07:00 UTC 뒤로 멈춤
     alert_rule_test:
@@ -45,13 +51,15 @@ tests:
               instance: "10.42.0.10:8081"
             exp_annotations:
               summary: "장중인데 체결이 들어오지 않는다"
-              description: "collector (10.42.0.10:8081) 가 세션이 열려 있는데 마지막 체결을 받은 지 17m 0s 가 지났다. 종가 단일가 구간(주간 15:35~15:45, 야간 05:50~06:00 KST)은 뺐다."
+              description: "collector (10.42.0.10:8081) 가 세션이 열려 있는데 마지막 체결을 받은 지 17m 0s 가 지났다. 종가 단일가 구간(collector_closing_auction)은 뺐다."
 
   - name: "1-c 주간 종가 단일가(15:35~15:45 KST)에는 체결이 없어도 울리지 않고, 끝난 뒤에도 공백이 이어지면 울린다"
     interval: 30s
     input_series:
       - series: 'collector_market_session_open{job="collector",instance="10.42.0.10:8081"}'
         values: '1+0x3000'
+      - series: 'collector_closing_auction{job="collector",instance="10.42.0.10:8081"}'
+        values: '0+0x789 1+0x19 0+0x2189'
       - series: 'collector_last_trade_received_timestamp_seconds{job="collector",instance="10.42.0.10:8081"}'
         values: '23699+0x3000'   # 마지막 체결 15:34:59 KST 뒤로 멈춤
     alert_rule_test:
@@ -67,13 +75,15 @@ tests:
               instance: "10.42.0.10:8081"
             exp_annotations:
               summary: "장중인데 체결이 들어오지 않는다"
-              description: "collector (10.42.0.10:8081) 가 세션이 열려 있는데 마지막 체결을 받은 지 13m 1s 가 지났다. 종가 단일가 구간(주간 15:35~15:45, 야간 05:50~06:00 KST)은 뺐다."
+              description: "collector (10.42.0.10:8081) 가 세션이 열려 있는데 마지막 체결을 받은 지 13m 1s 가 지났다. 종가 단일가 구간(collector_closing_auction)은 뺐다."
 
   - name: "1-d 주간 종가 단일가가 끝나고 첫 체결이 스크레이프 한 번 늦게 반영돼도 울리지 않는다"
     interval: 30s
     input_series:
       - series: 'collector_market_session_open{job="collector",instance="10.42.0.10:8081"}'
         values: '1+0x3000'
+      - series: 'collector_closing_auction{job="collector",instance="10.42.0.10:8081"}'
+        values: '0+0x789 1+0x19 0+0x2189'
       - series: 'collector_last_trade_received_timestamp_seconds{job="collector",instance="10.42.0.10:8081"}'
         # 15:45:00 첫 체결이 다음 스크레이프(24330)에야 지표에 반영된다. 24300 한 번은 공백이 길어 보이지만 pending 에서 끝난다.
         values: '23699+0x810 24330+30x2189'
@@ -87,6 +97,8 @@ tests:
     input_series:
       - series: 'collector_market_session_open{job="collector",instance="10.42.0.10:8081"}'
         values: '1+0x3000'
+      - series: 'collector_closing_auction{job="collector",instance="10.42.0.10:8081"}'
+        values: '0+0x2499 1+0x19 0+0x480'
       - series: 'collector_last_trade_received_timestamp_seconds{job="collector",instance="10.42.0.10:8081"}'
         values: '74995+0x3000'   # 마지막 일반 체결 05:49:55 KST(20:49:55 UTC) 뒤로 멈춤
     alert_rule_test:
@@ -101,13 +113,15 @@ tests:
               instance: "10.42.0.10:8081"
             exp_annotations:
               summary: "장중인데 체결이 들어오지 않는다"
-              description: "collector (10.42.0.10:8081) 가 세션이 열려 있는데 마지막 체결을 받은 지 12m 5s 가 지났다. 종가 단일가 구간(주간 15:35~15:45, 야간 05:50~06:00 KST)은 뺐다."
+              description: "collector (10.42.0.10:8081) 가 세션이 열려 있는데 마지막 체결을 받은 지 12m 5s 가 지났다. 종가 단일가 구간(collector_closing_auction)은 뺐다."
 
   - name: "1-f 체결을 아직 한 번도 받지 않았으면(타임스탬프 0) 울리지 않는다"
     interval: 30s
     input_series:
       - series: 'collector_market_session_open{job="collector",instance="10.42.0.10:8081"}'
         values: '1+0x3000'
+      - series: 'collector_closing_auction{job="collector",instance="10.42.0.10:8081"}'
+        values: '0+0x3000'
       - series: 'collector_last_trade_received_timestamp_seconds{job="collector",instance="10.42.0.10:8081"}'
         values: '0+0x3000'
     alert_rule_test:
@@ -127,6 +141,85 @@ tests:
       - {eval_time: 21990s, alertname: CollectorNoTradeInSession, exp_alerts: []}   # 마감 직후(접속은 남아 있다)
       - {eval_time: 22200s, alertname: CollectorNoTradeInSession, exp_alerts: []}
       - {eval_time: 30000s, alertname: CollectorNoTradeInSession, exp_alerts: []}
+
+  - name: "1-h 특수 마감일(주간 마감 16:45): 종가 단일가 16:35~16:45 KST 에 체결이 없어도 울리지 않는다(2026-11-19 오탐)"
+    interval: 30s
+    input_series:
+      - series: 'collector_market_session_open{job="collector",instance="10.42.0.10:8081"}'
+        values: '1+0x929 0+0x2070'
+      - series: 'collector_closing_auction{job="collector",instance="10.42.0.10:8081"}'
+        values: '0+0x909 1+0x19 0+0x2070'
+      - series: 'collector_last_trade_received_timestamp_seconds{job="collector",instance="10.42.0.10:8081"}'
+        values: '27299+0x930 27900+0x2069'
+    alert_rule_test:
+      - {eval_time: 27450s, alertname: CollectorNoTradeInSession, exp_alerts: []}   # 16:37:30
+      - {eval_time: 27600s, alertname: CollectorNoTradeInSession, exp_alerts: []}   # 16:40. 옛 규칙은 여기서 울렸다
+      - {eval_time: 27870s, alertname: CollectorNoTradeInSession, exp_alerts: []}   # 16:44:30
+      - {eval_time: 27930s, alertname: CollectorNoTradeInSession, exp_alerts: []}   # 마감 직후, 종가 체결이 아직 지표에 없다
+      - {eval_time: 28200s, alertname: CollectorNoTradeInSession, exp_alerts: []}   # 마감 뒤
+
+  - name: "1-i 특수 마감일의 평소 구간(15:35~15:45 KST)은 종가 단일가가 아니므로 체결이 멈추면 울린다"
+    interval: 30s
+    input_series:
+      - series: 'collector_market_session_open{job="collector",instance="10.42.0.10:8081"}'
+        values: '1+0x929 0+0x2070'
+      - series: 'collector_closing_auction{job="collector",instance="10.42.0.10:8081"}'
+        values: '0+0x909 1+0x19 0+0x2070'
+      - series: 'collector_last_trade_received_timestamp_seconds{job="collector",instance="10.42.0.10:8081"}'
+        values: '23700+0x3000'
+    alert_rule_test:
+      - eval_time: 24240s   # 15:44 KST, 공백 540초
+        alertname: CollectorNoTradeInSession
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: collector
+              instance: "10.42.0.10:8081"
+            exp_annotations:
+              summary: "장중인데 체결이 들어오지 않는다"
+              description: "collector (10.42.0.10:8081) 가 세션이 열려 있는데 마지막 체결을 받은 지 9m 0s 가 지났다. 종가 단일가 구간(collector_closing_auction)은 뺐다."
+
+  - name: "1-j 다른 인스턴스의 종가 단일가 신호는 이 인스턴스의 알람을 막지 않는다"
+    interval: 30s
+    input_series:
+      - series: 'collector_market_session_open{job="collector",instance="10.42.0.10:8081"}'
+        values: '1+0x3000'
+      - series: 'collector_closing_auction{job="collector",instance="10.42.0.10:8081"}'
+        values: '0+0x3000'
+      - series: 'collector_closing_auction{job="collector",instance="10.42.0.99:8081"}'
+        values: '1+0x3000'
+      - series: 'collector_last_trade_received_timestamp_seconds{job="collector",instance="10.42.0.10:8081"}'
+        values: '22020+0x3000'
+    alert_rule_test:
+      - eval_time: 23040s   # 1020초
+        alertname: CollectorNoTradeInSession
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: collector
+              instance: "10.42.0.10:8081"
+            exp_annotations:
+              summary: "장중인데 체결이 들어오지 않는다"
+              description: "collector (10.42.0.10:8081) 가 세션이 열려 있는데 마지막 체결을 받은 지 17m 0s 가 지났다. 종가 단일가 구간(collector_closing_auction)은 뺐다."
+
+  - name: "1-k 종가 단일가 신호가 없으면(옛 collector 이미지) 막지 않고 울린다. 그래서 collector 를 먼저, 규칙을 나중에 올린다"
+    interval: 30s
+    input_series:
+      - series: 'collector_market_session_open{job="collector",instance="10.42.0.10:8081"}'
+        values: '1+0x3000'
+      - series: 'collector_last_trade_received_timestamp_seconds{job="collector",instance="10.42.0.10:8081"}'
+        values: '23699+0x3000'
+    alert_rule_test:
+      - eval_time: 24240s   # 15:44 KST, 공백 541초
+        alertname: CollectorNoTradeInSession
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: collector
+              instance: "10.42.0.10:8081"
+            exp_annotations:
+              summary: "장중인데 체결이 들어오지 않는다"
+              description: "collector (10.42.0.10:8081) 가 세션이 열려 있는데 마지막 체결을 받은 지 9m 1s 가 지났다. 종가 단일가 구간(collector_closing_auction)은 뺐다."
 
   # ===== ② CollectorIngestLatencyP95High ===================================================
 
@@ -224,36 +317,32 @@ tests:
 
   # ===== ⑤ NodeDiskUsageHigh ===============================================================
 
-  - name: "5-a 실제 디스크가 85% 차면 10분 뒤 한 번만 울리고, 가상 파일시스템·제외 경로는 무시한다"
+  # 이 프로그램에 준 디스크 60GB 의 80% = 48GB(10진) 초과가 기준이다. 가상 디스크가 1TB 라서 사용률로는 잡히지 않는다.
+  - name: "5-a 실제 디스크를 48GB 넘게 쓰면 10분 뒤 한 번만 울리고, 가상 파일시스템·제외 경로는 무시한다"
     interval: 1m
     input_series:
-      # 실제 디스크 /dev/sda1: 85% 사용. 같은 장치가 바인드 마운트로 두 번 나와도 알람은 하나다
+      # /dev/sda1: 1081GB 가운데 48.5GB 사용(사용률은 4.5% 뿐이다). 같은 장치가 바인드 마운트로 두 번 나와도 알람은 하나다
       - series: 'node_filesystem_size_bytes{job="node-exporter",instance="node1",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
-        values: '1000+0x120'
-      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="node1",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
-        values: '150+0x120'
+        values: '1081000000000+0x120'
+      - series: 'node_filesystem_free_bytes{job="node-exporter",instance="node1",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
+        values: '1032500000000+0x120'
       - series: 'node_filesystem_size_bytes{job="node-exporter",instance="node1",device="/dev/sda1",fstype="ext4",mountpoint="/etc/hosts"}'
-        values: '1000+0x120'
-      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="node1",device="/dev/sda1",fstype="ext4",mountpoint="/etc/hosts"}'
-        values: '150+0x120'
-      # 두 번째 디스크: 70% 사용 -> 울리지 않는다
-      - series: 'node_filesystem_size_bytes{job="node-exporter",instance="node1",device="/dev/sdb1",fstype="ext4",mountpoint="/data"}'
-        values: '1000+0x120'
-      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="node1",device="/dev/sdb1",fstype="ext4",mountpoint="/data"}'
-        values: '300+0x120'
+        values: '1081000000000+0x120'
+      - series: 'node_filesystem_free_bytes{job="node-exporter",instance="node1",device="/dev/sda1",fstype="ext4",mountpoint="/etc/hosts"}'
+        values: '1032500000000+0x120'
       # 가상 파일시스템이 꽉 차 있어도 무시한다(tmpfs, overlay)
       - series: 'node_filesystem_size_bytes{job="node-exporter",instance="node1",device="tmpfs",fstype="tmpfs",mountpoint="/run"}'
-        values: '1000+0x120'
-      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="node1",device="tmpfs",fstype="tmpfs",mountpoint="/run"}'
+        values: '90000000000+0x120'
+      - series: 'node_filesystem_free_bytes{job="node-exporter",instance="node1",device="tmpfs",fstype="tmpfs",mountpoint="/run"}'
         values: '0+0x120'
       - series: 'node_filesystem_size_bytes{job="node-exporter",instance="node1",device="overlay",fstype="overlay",mountpoint="/var/lib/x"}'
-        values: '1000+0x120'
-      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="node1",device="overlay",fstype="overlay",mountpoint="/var/lib/x"}'
+        values: '90000000000+0x120'
+      - series: 'node_filesystem_free_bytes{job="node-exporter",instance="node1",device="overlay",fstype="overlay",mountpoint="/var/lib/x"}'
         values: '0+0x120'
       # 컨테이너 런타임 경로(kubelet 볼륨)는 무시한다
       - series: 'node_filesystem_size_bytes{job="node-exporter",instance="node1",device="/dev/sdc1",fstype="ext4",mountpoint="/var/lib/kubelet/pods/x/volumes"}'
-        values: '1000+0x120'
-      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="node1",device="/dev/sdc1",fstype="ext4",mountpoint="/var/lib/kubelet/pods/x/volumes"}'
+        values: '90000000000+0x120'
+      - series: 'node_filesystem_free_bytes{job="node-exporter",instance="node1",device="/dev/sdc1",fstype="ext4",mountpoint="/var/lib/kubelet/pods/x/volumes"}'
         values: '0+0x120'
     alert_rule_test:
       - {eval_time: 300s, alertname: NodeDiskUsageHigh, exp_alerts: []}   # 10분이 안 됐다
@@ -265,18 +354,40 @@ tests:
               instance: node1
               device: /dev/sda1
             exp_annotations:
-              summary: "노드 디스크 사용률이 80% 를 넘었다"
-              description: "node1 의 /dev/sda1 사용률이 85% 다(10분 이어짐)."
+              summary: "디스크를 48GB 넘게 썼다(할당 60GB 의 80%)"
+              description: "node1 의 /dev/sda1 에서 48.5GB 를 쓰고 있다(할당 60GB, 기준 48GB, 10분 이어짐)."
 
-  - name: "5-b 디스크가 79% 면 울리지 않는다"
+  - name: "5-b 경계: 정확히 48GB 는 울리지 않고 1바이트라도 넘으면 울린다"
     interval: 1m
     input_series:
       - series: 'node_filesystem_size_bytes{job="node-exporter",instance="node1",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
-        values: '1000+0x120'
-      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="node1",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
-        values: '210+0x120'
+        values: '1081000000000+0x120'
+      - series: 'node_filesystem_free_bytes{job="node-exporter",instance="node1",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
+        values: '1033000000000+0x40 1032999999999+0x79'
     alert_rule_test:
-      - {eval_time: 1800s, alertname: NodeDiskUsageHigh, exp_alerts: []}
+      - {eval_time: 2400s, alertname: NodeDiskUsageHigh, exp_alerts: []}   # 정확히 48GB 로 40분
+      - eval_time: 3300s   # 41분째부터 48GB + 1바이트
+        alertname: NodeDiskUsageHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: node1
+              device: /dev/sda1
+            exp_annotations:
+              summary: "디스크를 48GB 넘게 썼다(할당 60GB 의 80%)"
+              description: "node1 의 /dev/sda1 에서 48GB 를 쓰고 있다(할당 60GB, 기준 48GB, 10분 이어짐)."
+
+  - name: "5-c 예약분(avail 과 free 의 차이)은 사용으로 치지 않는다: free 로 30GB, avail 로는 82GB 쓴 것처럼 보여도 울리지 않는다"
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_size_bytes{job="node-exporter",instance="node1",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
+        values: '1081000000000+0x120'
+      - series: 'node_filesystem_free_bytes{job="node-exporter",instance="node1",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
+        values: '1051000000000+0x120'
+      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="node1",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
+        values: '999000000000+0x120'
+    alert_rule_test:
+      - {eval_time: 1800s, alertname: NodeDiskUsageHigh, exp_alerts: []}   # 실제 사용 30GB
 
   # ===== ⑥ DbConnectionsHigh ===============================================================
 

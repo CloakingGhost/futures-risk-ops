@@ -137,6 +137,7 @@ class DailyCloseSchedulerTest {
                 + "regular:\n"
                 + "  day:   { open: \"08:45\", close: \"15:45\" }\n"
                 + "  night: { open: \"18:00\", close: \"06:00\" }\n"
+                + "closing_auction_minutes: 10\n"
                 + "night_trade_date: next_trading_day\n"
                 + "holidays:\n" + holidays;
         Instant now = LocalDate.of(2026, 11, 17).atTime(LocalTime.of(10, 0)).atZone(KST).toInstant();

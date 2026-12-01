@@ -9,7 +9,7 @@
 #
 # 확인하는 것:
 #   JSON      문법, 대시보드 4개, uid 중복·빈 값 없음, 패널 6~10개, 패널마다 title·description·unit·expr
-#   지표 이름 모든 expr 의 지표 이름이 허용 목록에 속한다: docs/metrics.md 의 collector 지표 10종(+히스토그램 접미사),
+#   지표 이름 모든 expr 의 지표 이름이 허용 목록에 속한다: docs/metrics.md 의 collector 지표 11종(+히스토그램 접미사),
 #             스프링 자동 지표(jvm_, hikaricp_, http_server_requests_, process_), 쿠버네티스 지표 3종, node_, up, ALERTS
 #   차트      helm lint, helm template -> ConfigMap 4개(라벨 grafana_dashboard: "1", 네임스페이스 monitoring),
 #             ConfigMap 안의 JSON 이 원본과 같다, 1MiB 한도 아래, 모르는 값 거절
@@ -51,11 +51,11 @@ for f in "$DIR"/*.json; do
     "$PY" -I -m json.tool "$f" >/dev/null || fail "$f is not valid JSON"
 done
 
-echo "== metric names (docs/metrics.md fixes the 10 collector metrics)"
-# 고정 10종은 문서 표의 첫 열에서 읽는다(이름을 여기에 따로 적지 않는다)
+echo "== metric names (docs/metrics.md fixes the 11 collector metrics)"
+# 고정 11종은 문서 표의 첫 열에서 읽는다(이름을 여기에 따로 적지 않는다)
 grep -oE '^\| [0-9]+ \| `collector_[a-z_]+`' "$METRICS_DOC" | sed -E 's/.*`(collector_[a-z_]+)`/\1/' > "$tmp/collector-metrics.txt"
 n="$(wc -l < "$tmp/collector-metrics.txt" | tr -d ' ')"
-[ "$n" = "10" ] || fail "expected 10 collector metrics in $METRICS_DOC, found $n"
+[ "$n" = "11" ] || fail "expected 11 collector metrics in $METRICS_DOC, found $n"
 
 "$PY" -I - "$DIR" "$tmp/collector-metrics.txt" <<'PY'
 import glob, json, os, re, sys

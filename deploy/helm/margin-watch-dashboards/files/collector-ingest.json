@@ -433,7 +433,7 @@
       "id": 6,
       "type": "timeseries",
       "title": "마지막 체결 수신 후 경과 시간",
-      "description": "현재 시각에서 마지막 체결 수신 시각을 뺀 초. 장외, 종가 단일가(주간 15:35~15:45, 야간 05:50~06:00 KST)에는 길어져도 정상이다. 장중에 120초를 넘으면 알람(CollectorNoTradeInSession) 후보가 된다. 값 0(아직 체결 없음)은 뺀다.",
+      "description": "현재 시각에서 마지막 체결 수신 시각을 뺀 초. 장외, 종가 단일가(collector_closing_auction 이 1. 평소 주간 15:35~15:45, 야간 05:50~06:00 KST)에는 길어져도 정상이다. 장중에 120초를 넘으면 알람(CollectorNoTradeInSession) 후보가 된다. 값 0(아직 체결 없음)은 뺀다.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
