@@ -26,10 +26,11 @@ TIMEOUT_SECONDS = 30
 PROMETHEUS_QUERY_RANGE = (
     "/api/v1/namespaces/monitoring/services/kube-prometheus-stack-prometheus:9090/proxy/api/v1/query_range"
 )
+LOKI_QUERY_RANGE = "/api/v1/namespaces/monitoring/services/loki:3100/proxy/loki/api/v1/query_range"
 
 ALLOWED_VERBS = frozenset({"get"})
 ALLOWED_FLAGS = frozenset({"--raw"})
-ALLOWED_RAW_PATHS = frozenset({PROMETHEUS_QUERY_RANGE})
+ALLOWED_RAW_PATHS = frozenset({PROMETHEUS_QUERY_RANGE, LOKI_QUERY_RANGE})
 
 # (인자 목록, 제한 시간) -> (종료 코드, 표준 출력, 표준 오류). 시험은 가짜를 넣는다.
 Runner = Callable[[list[str], float], tuple[int, bytes, bytes]]

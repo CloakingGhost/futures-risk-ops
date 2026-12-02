@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "mw-prometheus": {
+      "command": "uv",
+      "args": ["run", "--frozen", "--directory", "${CLAUDE_PROJECT_DIR:-.}/ops-agent", "mw-prometheus"]
+    },
+    "mw-loki": {
+      "command": "uv",
+      "args": ["run", "--frozen", "--directory", "${CLAUDE_PROJECT_DIR:-.}/ops-agent", "mw-loki"]
+    }
+  }
+}
