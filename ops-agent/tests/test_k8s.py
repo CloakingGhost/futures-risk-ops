@@ -180,6 +180,13 @@ def test_logs_are_limited_converted_to_korea_time_and_masked():
     assert "fakeTok" not in json.dumps(result)
 
 
+def test_log_lines_with_nanosecond_stamps_and_without_stamps():
+    # kubectl --timestamps 는 나노초까지 낸다
+    raw = "2026-12-02T00:00:01.123456789Z hello\n\nplain continuation line"
+    result = k8s.logs("collector-fake-1", runner=FakeKubectl(raw))
+    assert result["untrusted_text"] == ["12-02 09:00:01 | hello", "", "plain continuation line"]
+
+
 @pytest.mark.parametrize("kwargs", [{"tail": 201}, {"tail": 0}, {"since_minutes": 361}])
 def test_log_limits(kwargs):
     fake = FakeKubectl()

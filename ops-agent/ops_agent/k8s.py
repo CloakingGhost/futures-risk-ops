@@ -197,7 +197,7 @@ def describe(kind: str, name: str, *, runner: kube.Runner | None = None) -> dict
 def _log_line(line: str) -> str:
     stamp, _, text = line.partition(" ")
     shown = _time(stamp)
-    return common.clean_line(f"{shown} | {text}" if shown != stamp else line)
+    return common.clean_line(f"{shown} | {text}" if shown and shown != stamp else line)
 
 
 def logs(
