@@ -100,7 +100,20 @@ def test_only_get_raw_query_range_is_called(prom):
         assert urlsplit(argv[-1]).path == kube.PROMETHEUS_QUERY_RANGE
 
 
-@pytest.mark.parametrize("minutes, step, points", [(1, 60, 1), (60, 60, 60), (90, 90, 60), (360, 360, 60)])
+@pytest.mark.parametrize("minutes", [61, 80, 100, 215])
+def test_a_steady_counter_is_the_same_in_every_row(prom, minutes):
+    # 칸 폭이 30초 표본 간격의 배수가 아니면 칸마다 표본 수가 달라져 없던 증감이 보인다
+    prom.add("reconnect", lambda ts: ts // 30)  # 30초마다 1씩 느는 합성 누적값
+    result = ask(prom, "reconnects", minutes=minutes)
+    step = result["coverage"]["step_seconds"]
+    column = next(i for i, name in enumerate(result["data"]["columns"]) if name.startswith("reconnects"))
+    assert step % 30 == 0
+    assert {row[column] for row in result["data"]["rows"]} == {step // 30}
+
+
+@pytest.mark.parametrize(
+    "minutes, step, points", [(1, 60, 1), (60, 60, 60), (80, 90, 54), (90, 90, 60), (360, 360, 60)]
+)
 def test_at_most_sixty_points(prom, minutes, step, points):
     result = ask(prom, "reconnects", minutes=minutes)
     assert result["coverage"]["step_seconds"] == step

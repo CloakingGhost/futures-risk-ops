@@ -207,7 +207,8 @@ def query(
     elif stage is not None:
         raise common.InputError(f"template {template} does not take stage")
 
-    step = max(MIN_STEP, math.ceil(minutes * 60 / MAX_POINTS))
+    # 칸 폭은 표본 간격의 배수여야 한다. 아니면 칸마다 표본 수가 달라 일정한 수신이 늘었다 줄었다 하는 것처럼 보인다
+    step = max(MIN_STEP, math.ceil(minutes * 60 / MAX_POINTS / FINE_STEP) * FINE_STEP)
     count = math.ceil(minutes * 60 / step)
     end_ts = int(end_time.timestamp())
     grid = [end_ts - step * index for index in range(count - 1, -1, -1)]
