@@ -34,7 +34,7 @@ LEVEL_FILTERS: dict[str, dict[str, str]] = {
 
 # 터미널 제어 문자와 ANSI 색 코드는 지운다(탭은 남긴다)
 _ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
-_CONTROL = re.compile(r"[\x00-\x08\x0a-\x1f\x7f-\x9f  ]")
+_CONTROL = re.compile(r"[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029]")
 
 
 def _quote(text: str) -> str:

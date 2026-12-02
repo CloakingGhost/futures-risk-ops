@@ -77,7 +77,7 @@ def test_contains_cannot_leave_its_string(contains):
     assert re.sub(r"\\(.)", r"\1", quoted[1:-1]) == contains
 
 
-@pytest.mark.parametrize("contains", ["a\nb", "a\rb", "a\x00b", "a\tb", "a b", "x" * 101])
+@pytest.mark.parametrize("contains", ["a\nb", "a\rb", "a\x00b", "a\tb", "a\u2028b", "x" * 101])
 def test_contains_with_control_characters_or_too_long_is_refused(contains):
     fake = FakeLoki("a line")
     with pytest.raises(common.InputError):
