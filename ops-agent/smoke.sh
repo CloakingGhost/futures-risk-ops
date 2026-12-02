@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 실서버 확인(손으로만. check.sh 에 넣지 않는다). deploy/helm/ops-agent-rbac 를 설치한 뒤에 돌린다.
 #   1) 권한 표: 전용 계정이 할 수 있어야 하는 것은 yes, 없어야 하는 것은 no (kubectl auth can-i, 읽기만)
-#   2) 질문 6개: 지표 값 없이 시리즈 수·기록 비율·상태만
+#   2) 질문 6개와 로그 검색: 지표 값·로그 본문 없이 개수·기록 비율·상태만
 #
 #   ./ops-agent/smoke.sh                 # 최근 60분
 #   ./ops-agent/smoke.sh --minutes 360 --end 2026-12-02T00:00:00+09:00
@@ -60,7 +60,7 @@ expect no monitoring create services/loki:3100 --subresource=proxy
 expect no kube-system list pods
 
 if [ "${1:-}" != "--rbac-only" ]; then
-    echo "== six questions"
+    echo "== six questions and log search"
     uv run --frozen python -m ops_agent.smoke "$@" || failed=1
 fi
 

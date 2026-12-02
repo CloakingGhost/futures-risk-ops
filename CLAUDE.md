@@ -49,7 +49,7 @@ KIS(한국투자증권) Open API로 **코스피200 선물·옵션 시세를 수�
 | `risk` | 있음 | collector 가 쌓은 tick_trade 를 읽기만 한다(Flyway 끔). 단일 선물 가상 포지션의 손익·위탁/유지증거금·마진콜·마진콜 가격, 베이시스(KIS 체결 메시지 값), 거래일별 미결제약정. REST API 3개와 health, OpenAPI(127.0.0.1:8082, [docs/risk-api.md](docs/risk-api.md)) |
 
 | `deploy` | 있음 | 로컬 쿠버네티스(k3d)와 Helm 차트. `deploy/k3d`(cluster.yaml, up.sh, down.sh, `create-secrets.sh`: `.env` 에서 Secret 둘 만들기, `test-create-secrets.sh`), `deploy/helm/collector`(replicas 1 고정·Recreate·HPA 없음)·`risk`·`postgres`(StatefulSet+PVC, 계정은 Secret 이름만)·`pg-backup`(매일 06:30 pg_dump CronJob+PVC), `deploy/backup`(PC 로 꺼내기·예약 작업 등록·복원 연습 스크립트), `deploy/helm/check.sh`(차트 검사, create-secrets 테스트 포함). 클러스터에 앱을 올리는 순서는 [docs/deploy-k3d.md](docs/deploy-k3d.md). 왜 k3d 인지는 [docs/adr/0001-local-cluster.md](docs/adr/0001-local-cluster.md) |
-| `ops-agent` | 있음 | Claude 가 운영 상태를 **읽기만** 하는 MCP 서버(Python 3.13, uv, Gradle 밖). `mw-prometheus`(질문 6개 고정, 자유 PromQL 없음). kubectl 은 `ops_agent/kube.py` 한 곳에서 전용 읽기 계정을 흉내내어(`--as`) 부른다. 권한은 `deploy/helm/ops-agent-rbac`. 쓰기·Secret·주문 성격의 도구를 만들지 않는다. [ops-agent/README.md](ops-agent/README.md) |
+| `ops-agent` | 있음 | Claude 가 운영 상태를 **읽기만** 하는 MCP 서버(Python 3.13, uv, Gradle 밖). `mw-prometheus`(질문 6개 고정, 자유 PromQL 없음), `mw-loki`(앱·레벨·포함 문자열·기간만, 최대 200줄, 로그 본문은 데이터로만 취급). 서버 목록은 루트 `.mcp.json`. kubectl 은 `ops_agent/kube.py` 한 곳에서 전용 읽기 계정을 흉내내어(`--as`) 부른다. 권한은 `deploy/helm/ops-agent-rbac`. 쓰기·Secret·주문 성격의 도구를 만들지 않는다. [ops-agent/README.md](ops-agent/README.md) |
 
 ```
 ./gradlew test                       # 전체 테스트 (커밋 전 필수)
