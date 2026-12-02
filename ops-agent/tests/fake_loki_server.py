@@ -10,8 +10,10 @@ from __future__ import annotations
 import json
 import re
 import time
+from datetime import datetime
 from urllib.parse import parse_qs, urlsplit
 
+from ops_agent.common import KST
 from ops_agent.loki_server import build_server
 
 POD = "collector-5d8f9c7b4-q2m8x"
@@ -29,7 +31,15 @@ LINES = (
 
 # 시작할 때 한 번 정한다(조회마다 시각이 달라지지 않게). 30초 간격, 마지막 줄이 30초 전
 START = time.time_ns()
-ENTRIES = [(START - (len(LINES) - index) * 30_000_000_000, line) for index, line in enumerate(LINES)]
+
+
+def _stamped(stamp: int, line: str) -> str:
+    """Spring Boot 기본 형식처럼 시각을 앞에 붙인다('시각  WARN 1 ---'). 레벨 필터가 레벨 앞 공백을 본다."""
+    return f"{datetime.fromtimestamp(stamp / 1e9, KST).isoformat(timespec='milliseconds')} {line}"
+
+
+STAMPS = [START - (len(LINES) - index) * 30_000_000_000 for index in range(len(LINES))]
+ENTRIES = [(stamp, _stamped(stamp, line)) for stamp, line in zip(STAMPS, LINES)]
 
 
 def _matches(line: str, query: str) -> bool:
