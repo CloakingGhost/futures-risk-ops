@@ -1,0 +1,10 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ops-agent-rbac values",
+  "description": "additionalProperties:false 이고 속성이 없다. --set 으로 권한이나 이름을 바꿀 수 없다.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "global": { "type": "object" }
+  }
+}

@@ -1,0 +1,1 @@
+# 바꿀 수 있는 값이 없다. 권한은 templates/ 에 고정한다(values.schema.json 이 모든 값을 거절한다).

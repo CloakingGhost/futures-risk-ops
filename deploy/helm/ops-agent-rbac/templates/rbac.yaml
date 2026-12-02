@@ -1,0 +1,89 @@
+# ops-agent 의 읽기 권한 전부. RBAC 는 더하기만 하므로 여기에 없는 것은 모두 거절된다.
+# 파드가 쓰는 계정이 아니다. PC 의 kubectl 이 --as 로 흉내내기만 한다(토큰을 만들거나 저장하지 않는다).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ops-agent-reader
+  namespace: margin-watch
+  labels:
+    app.kubernetes.io/name: ops-agent-rbac
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/part-of: margin-watch
+automountServiceAccountToken: false
+---
+# margin-watch 안의 읽기. get·list 만이다(watch 는 쓰지 않는다). Secret·ConfigMap·exec·portforward 는 없다.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ops-agent-reader
+  namespace: margin-watch
+  labels:
+    app.kubernetes.io/name: ops-agent-rbac
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/part-of: margin-watch
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "events", "services", "persistentvolumeclaims"]
+    verbs: ["get", "list"]
+  - apiGroups: ["events.k8s.io"]
+    resources: ["events"]
+    verbs: ["get", "list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets", "statefulsets"]
+    verbs: ["get", "list"]
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ops-agent-reader
+  namespace: margin-watch
+  labels:
+    app.kubernetes.io/name: ops-agent-rbac
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/part-of: margin-watch
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ops-agent-reader
+subjects:
+  - kind: ServiceAccount
+    name: ops-agent-reader
+    namespace: margin-watch
+---
+# monitoring 에서는 Prometheus·Loki 두 서비스의 프록시를 읽는 것만. GET 만 허용되므로(HTTP GET -> get)
+# 프록시를 통한 POST·DELETE(Loki 쓰기·삭제 등)는 막힌다. 파드·로그·Secret 은 없다.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ops-agent-reader-proxy
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: ops-agent-rbac
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/part-of: margin-watch
+rules:
+  - apiGroups: [""]
+    resources: ["services/proxy"]
+    resourceNames: ["kube-prometheus-stack-prometheus:9090", "loki:3100"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ops-agent-reader-proxy
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: ops-agent-rbac
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/part-of: margin-watch
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ops-agent-reader-proxy
+subjects:
+  - kind: ServiceAccount
+    name: ops-agent-reader
+    namespace: margin-watch

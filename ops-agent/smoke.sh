@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# 실서버 확인(손으로만. check.sh 에 넣지 않는다). deploy/helm/ops-agent-rbac 를 설치한 뒤에 돌린다.
+#   1) 권한 표: 전용 계정이 할 수 있어야 하는 것은 yes, 없어야 하는 것은 no (kubectl auth can-i, 읽기만)
+#   2) 질문 6개: 지표 값 없이 시리즈 수·기록 비율·상태만
+#
+#   ./ops-agent/smoke.sh                 # 최근 60분
+#   ./ops-agent/smoke.sh --minutes 360 --end 2026-12-02T00:00:00+09:00
+#   ./ops-agent/smoke.sh --rbac-only
+set -uo pipefail
+export MSYS_NO_PATHCONV=1
+
+cd "$(dirname "$0")" || exit 2
+CONTEXT=k3d-margin-watch
+SA=system:serviceaccount:margin-watch:ops-agent-reader
+PROM=services/kube-prometheus-stack-prometheus:9090
+failed=0
+
+# expect <yes|no> <namespace> <can-i 인자...>
+expect() {
+    local want="$1" namespace="$2" got
+    shift 2
+    got="$(kubectl --context "$CONTEXT" --request-timeout=20s --as="$SA" -n "$namespace" auth can-i "$@" 2>/dev/null)"
+    got="${got%%[[:space:]]*}"
+    if [ "$got" = "$want" ]; then
+        printf 'OK    %-3s %-13s %s\n' "$got" "$namespace" "$*"
+    else
+        printf 'FAIL  want=%s got=%s %-13s %s\n' "$want" "${got:-error}" "$namespace" "$*"
+        failed=1
+    fi
+}
+
+echo "== allowed"
+expect yes margin-watch get pods
+expect yes margin-watch get pods --subresource=log
+expect yes margin-watch list events
+expect yes margin-watch list deployments.apps
+expect yes margin-watch list cronjobs.batch
+expect yes monitoring get "$PROM" --subresource=proxy
+expect yes monitoring get services/loki:3100 --subresource=proxy
+
+echo "== refused"
+expect no margin-watch get secrets
+expect no margin-watch list secrets
+expect no margin-watch watch secrets
+expect no margin-watch get configmaps
+expect no margin-watch create pods
+expect no margin-watch delete pods
+expect no margin-watch patch pods
+expect no margin-watch patch deployments.apps
+expect no margin-watch create pods --subresource=exec
+expect no margin-watch create pods --subresource=portforward
+expect no margin-watch watch pods
+expect no monitoring get pods
+expect no monitoring get secrets
+expect no monitoring get services/kube-prometheus-stack-grafana:80 --subresource=proxy
+expect no monitoring get services/kube-prometheus-stack-alertmanager:9093 --subresource=proxy
+expect no monitoring create "$PROM" --subresource=proxy
+expect no monitoring delete services/loki:3100 --subresource=proxy
+expect no monitoring create services/loki:3100 --subresource=proxy
+expect no kube-system list pods
+
+if [ "${1:-}" != "--rbac-only" ]; then
+    echo "== six questions"
+    uv run --frozen python -m ops_agent.smoke "$@" || failed=1
+fi
+
+[ "$failed" = 0 ] && echo "OK: smoke passed" || echo "FAIL: smoke"
+exit "$failed"

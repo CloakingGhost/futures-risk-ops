@@ -1,0 +1,104 @@
+# Prometheus 허용 질문 6개. 여기 있는 PromQL 만 실행한다. 사용자 문자열은 PromQL 에 들어가지 않는다.
+# 지표 이름은 docs/metrics.md 의 고정 목록과 같아야 한다.
+#
+# type: counter  누적값 선택자를 30초 간격으로 받아 칸마다 증가분을 더한다(칸 경계의 증가를 놓치지 않는다).
+#                group_by 라벨로 합친다(파드가 바뀌면 시리즈가 나뉘기 때문). 선택자만 쓴다.
+# type: gauge    칸 간격으로 PromQL 을 그대로 실행한다. $window = 칸 길이, $rate_window = max(칸 길이, 120초).
+# params         고를 수 있는 값 -> PromQL 에 치환할 지표 이름. 목록에 없는 값은 거절한다.
+
+received_volume:
+  title: 수신량
+  description: >-
+    칸마다 받은 체결·호가 건수와 그때의 세션·종가 단일가·구독 상태. status 가 receiving(체결 수신), no_trades(구독 중·호가만),
+    subscribed_but_silent(구독 중인데 체결·호가 0: 거래소인지 KIS 인지는 이 도구로 가릴 수 없다), not_subscribed,
+    closing_auction(종가 단일가: 체결 없음이 정상), session_closed(장 밖: 0 이 정상), collector_not_scraped(collector 지표 없음),
+    no_record(Prometheus 도 기록 없음: PC 절전 의심) 중 하나다.
+  classify: received
+  columns:
+    - name: received
+      type: counter
+      expr: collector_messages_received_total
+      group_by: [kind, tr_id]
+    - name: session_open
+      type: gauge
+      expr: max(max_over_time(collector_market_session_open[$window]))
+    - name: closing_auction
+      type: gauge
+      expr: max(max_over_time(collector_closing_auction[$window]))
+    - name: subscribed
+      type: gauge
+      expr: max(max_over_time(collector_ws_state{state="SUBSCRIBED"}[$window]))
+
+latency_p95:
+  title: 지연 p95
+  description: >-
+    stage=commit 은 수신에서 DB 커밋까지, stage=receive 는 체결 시각에서 수신까지의 p95(초). 체결이 없으면 값이 없다.
+    receive 는 PC 시계의 영향을 받는다.
+  params:
+    stage:
+      commit: collector_receive_to_commit_seconds
+      receive: collector_trade_to_receive_seconds
+  columns:
+    - name: p95_seconds
+      type: gauge
+      expr: histogram_quantile(0.95, sum by (le) (rate(${metric}_bucket[$rate_window])))
+      decimals: 3
+    - name: samples
+      type: counter
+      expr: ${metric}_count
+      group_by: []
+    - name: session_open
+      type: gauge
+      expr: max(max_over_time(collector_market_session_open[$window]))
+
+reconnects:
+  title: 재접속
+  description: >-
+    끊긴 뒤 다시 구독까지 성공한 횟수와, 그 칸에서 재접속 대기(BACKOFF) 상태가 있었는지(1). 계속 실패하는 동안에는 횟수가 늘지 않는다.
+  columns:
+    - name: reconnects
+      type: counter
+      expr: collector_ws_reconnects_total
+      group_by: []
+    - name: backoff_seen
+      type: gauge
+      expr: max(max_over_time(collector_ws_state{state="BACKOFF"}[$window]))
+    - name: session_open
+      type: gauge
+      expr: max(max_over_time(collector_market_session_open[$window]))
+
+missing_volume:
+  title: 누락
+  description: >-
+    누적거래량 빈틈으로 계산한 누락 계약 수. kind=reconnect 는 끊긴 동안(확실한 누락), stream 은 연결 중(KIS 묶음 전송일 수 있음).
+    세션 시작부터 놓친 체결은 셀 수 없다.
+  columns:
+    - name: missing_contracts
+      type: counter
+      expr: collector_missing_volume_total
+      group_by: [kind]
+    - name: session_open
+      type: gauge
+      expr: max(max_over_time(collector_market_session_open[$window]))
+
+pod_restarts:
+  title: 파드 재시작
+  description: >-
+    margin-watch 네임스페이스의 컨테이너 재시작 증가분과 누적값(summary.cumulative_last). 파드 교체(새 파드)는 보이지 않는다.
+  columns:
+    - name: restarts
+      type: counter
+      expr: kube_pod_container_status_restarts_total{namespace="margin-watch"}
+      group_by: [pod, container]
+
+db_connections:
+  title: DB 커넥션
+  description: >-
+    칸 안에서 사용 중 DB 연결의 최댓값과 풀 크기. risk 는 DB 를 한 번 쓰기 전에는 지표가 없을 수 있다.
+  columns:
+    - name: active_max
+      type: gauge
+      expr: max by (job) (max_over_time(hikaricp_connections_active{namespace="margin-watch"}[$window]))
+    - name: pool_max
+      type: gauge
+      expr: max by (job) (hikaricp_connections_max{namespace="margin-watch"})
