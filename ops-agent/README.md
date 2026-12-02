@@ -6,6 +6,7 @@ margin-watch 의 운영 상태를 Claude 가 **읽기만** 하는 MCP 서버. �
 |---|---|---|
 | `mw-prometheus` | `prom_query`, `prom_list_templates` | Prometheus 의 질문 6개: 수신량, 지연 p95, 재접속, 누락, 파드 재시작, DB 커넥션 |
 | `mw-loki` | `loki_search` | Loki 의 margin-watch 로그(collector·risk·postgres·pg-backup): 앱, 레벨, 포함 문자열, 기간만 |
+| `mw-k8s` | `k8s_get`, `k8s_describe`, `k8s_logs`, `k8s_events` | margin-watch 네임스페이스의 상태 요약, describe, 파드 로그, 이벤트 |
 
 PC 에서 돈다. Claude Code 가 필요할 때 켜고 끄며(stdio), 밖으로 여는 포트나 밤새 도는 프로세스는 없다.
 
@@ -24,11 +25,11 @@ uv sync --frozen        # 패키지는 ops-agent/.venv 에만 깔린다
 서버는 `python -m` 으로 띄운다. 콘솔 스크립트(`mw-*.exe`)로 띄우면 Windows 에서 서버가 떠 있는 동안 uv 가 패키지를 다시 설치하지 못해
 `./ops-agent/check.sh` 가 실패한다.
 
-저장소 루트의 `.mcp.json` 에 두 서버가 있다. `futures-risk-ops/` 에서 Claude Code 를 열면 처음 한 번 서버 승인을 묻는다. 상위 폴더에서 연 세션에는 뜨지 않는다.
+저장소 루트의 `.mcp.json` 에 세 서버가 있다. `futures-risk-ops/` 에서 Claude Code 를 열면 처음 한 번 서버 승인을 묻는다. 상위 폴더에서 연 세션에는 뜨지 않는다.
 먼저 `uv sync --frozen` 을 해 둔다(안 하면 서버를 처음 켤 때 설치하느라 늦다).
 
 ```bash
-claude mcp list                                                    # 두 서버가 Connected
+claude mcp list                                                    # 세 서버가 Connected
 claude --tools "" --strict-mcp-config --mcp-config .mcp.json       # Bash 없이 도구만으로 조사할 때
 ```
 
@@ -39,7 +40,7 @@ claude --tools "" --strict-mcp-config --mcp-config .mcp.json       # Bash 없이
 
 ```bash
 helm --kube-context k3d-margin-watch install ops-agent-rbac deploy/helm/ops-agent-rbac -n margin-watch
-./ops-agent/smoke.sh                       # 권한 표(yes/no), 질문 6개, 로그 검색. 값·로그 본문은 출력하지 않는다
+./ops-agent/smoke.sh                       # 권한 표(yes/no), 질문 6개, 로그 검색, 쿠버네티스 읽기. 값·본문은 출력하지 않는다
 helm --kube-context k3d-margin-watch uninstall ops-agent-rbac -n margin-watch   # 되돌리기
 ```
 
@@ -50,7 +51,7 @@ helm --kube-context k3d-margin-watch uninstall ops-agent-rbac -n margin-watch   
 
 ## 코드 쪽 경계
 
-- kubectl 은 `ops_agent/kube.py` 한 곳에서만 부른다. 동사(`get`)·플래그(`--raw`)·`--raw` 경로(Prometheus·Loki 의 `query_range` 둘)는 허용 목록이다.
+- kubectl 은 `ops_agent/kube.py` 한 곳에서만 부른다. 허용한 모양은 `get --raw`(Prometheus·Loki 의 `query_range` 둘), `get <자원|events> -o json`, `describe <자원> <이름>`, `logs <파드>` 뿐이고 `--raw` 가 아니면 `-n margin-watch` 가 있어야 한다. 자원 목록에 secrets·configmaps 는 없다.
 - PromQL 은 `ops_agent/templates.yaml` 의 고정 문자열이다. 고를 수 있는 값(지연의 `stage`)만 목록에서 치환한다.
 - 모르는 인자는 거절한다. SDK 는 조용히 버리므로 미들웨어(`ops_agent/server.py`)가 막는다.
 - 기간 1~360분, 끝 시각은 최근 7일 안, 응답의 점은 열마다 60개까지, 열은 16개까지.
@@ -71,6 +72,13 @@ helm --kube-context k3d-margin-watch uninstall ops-agent-rbac -n margin-watch   
 - 최근 것부터 `limit` 줄을 가져와 시간순으로 돌려준다. `older_lines_may_exist` 가 참이면 더 앞의 줄이 있을 수 있다.
 - 레벨은 줄의 글자(`WARN`, postgres 는 `ERROR:`·`FATAL:`)로 거른다. 스택트레이스의 이어지는 줄은 `level=any` 에서만 보인다. `pg-backup` 은 레벨이 없다.
 - 줄이 없다는 것만으로는 '조용했다'와 '기록이 없다(PC 절전)'를 가릴 수 없다. 같은 구간을 `prom_query` 로 확인한다.
+
+## 쿠버네티스 읽기
+
+- `k8s_get` 은 JSON 전체가 아니라 상태 칸(phase, ready, 재시작, 마지막 종료 이유, 일정, 이미지 등)만 돌려준다. 환경변수·annotation 은 내보내지 않는다.
+- `k8s_describe`·`k8s_logs`·`k8s_events` 의 글은 가린 뒤 `untrusted_text` 아래에만 둔다. 이름은 쿠버네티스 이름 모양만 받는다(`-` 로 시작하는 플래그 주입 차단).
+- describe 는 앞 200줄과 뒤 100줄, 로그는 최대 200줄·6시간. 이벤트는 쿠버네티스가 약 1시간만 남긴다.
+- 쓰기 도구는 없다. monitoring 네임스페이스의 파드·로그는 읽지 않는다.
 
 ## 로그 속 지시문 시험
 

@@ -12,6 +12,7 @@ dependencies = [
 [project.scripts]
 mw-prometheus = "ops_agent.prometheus_server:main"
 mw-loki = "ops_agent.loki_server:main"
+mw-k8s = "ops_agent.k8s_server:main"
 
 [dependency-groups]
 dev = [

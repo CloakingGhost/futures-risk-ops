@@ -7,6 +7,10 @@
     "mw-loki": {
       "command": "uv",
       "args": ["run", "--frozen", "--directory", "${CLAUDE_PROJECT_DIR:-.}/ops-agent", "python", "-m", "ops_agent.loki_server"]
+    },
+    "mw-k8s": {
+      "command": "uv",
+      "args": ["run", "--frozen", "--directory", "${CLAUDE_PROJECT_DIR:-.}/ops-agent", "python", "-m", "ops_agent.k8s_server"]
     }
   }
 }
