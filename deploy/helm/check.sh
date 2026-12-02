@@ -11,6 +11,8 @@
 #   postgres   StatefulSet replicas 1(values 로 바꿀 수 없음), serviceName·Service 이름 postgres:5432, PVC 템플릿 data, 이미지 postgres:16,
 #              exec pg_isready probe, DB 계정은 secretKeyRef 만(비밀번호 값을 넘기면 거절)
 #   pg-backup  CronJob 06:30 Asia/Seoul·놓친 실행 12시간·Forbid, PVC 는 차트를 내려도 남음, 계정은 secretKeyRef 만, 백업 스크립트 시험
+#   ops-agent-rbac  ServiceAccount·Role·RoleBinding 만, 동사는 get·list 만, Secret·ConfigMap·exec·portforward 없음,
+#              services/proxy 는 Prometheus·Loki 두 이름만, values 로 바꿀 수 없음
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -128,6 +130,28 @@ grep -q 'storage: 2Gi' "$tmp/pg-backup-pvc.yaml" || fail "pg-backup PVC size is 
 grep -q 'pg_restore --list' "$tmp/pg-backup.yaml" || fail "pg-backup script is missing from the ConfigMap"
 for opt in password=x user=x concurrencyPolicy=Allow keep=0 startingDeadlineSeconds=5; do
     if helm template pg-backup pg-backup --set "$opt" >/dev/null 2>&1; then fail "pg-backup accepted --set $opt"; fi
+done
+
+echo "== ops-agent-rbac: read-only, no secrets, no cluster-wide rights"
+helm lint ops-agent-rbac
+helm template ops-agent-rbac ops-agent-rbac -n margin-watch > "$tmp/rbac.yaml"
+if grep -E '^kind:' "$tmp/rbac.yaml" | grep -qvxE 'kind: (ServiceAccount|Role|RoleBinding)'; then
+    fail "ops-agent-rbac renders something other than ServiceAccount, Role, RoleBinding"
+fi
+if grep -v '^ *#' "$tmp/rbac.yaml" | grep -q 'ClusterRole'; then fail "ops-agent-rbac must not use ClusterRole"; fi
+# 규칙은 한 줄 목록 형식만 받는다. 줄 모양이 다르면(블록 목록 등) 검사를 못 하므로 실패로 본다
+rules="$(grep -c '^  - apiGroups: \[' "$tmp/rbac.yaml")"
+[ "$(grep -cxE '    verbs: \["get"(, "list")?\]' "$tmp/rbac.yaml")" = "$rules" ] || fail "ops-agent-rbac has a verb other than get/list"
+[ "$(grep -cE 'verbs' <(grep -v '^ *#' "$tmp/rbac.yaml"))" = "$rules" ] || fail "ops-agent-rbac verbs lines do not match the rules"
+[ "$(grep -cxE '    resources: \["[a-z/]+"(, "[a-z/]+")*\]' "$tmp/rbac.yaml")" = "$rules" ] || fail "ops-agent-rbac resources are not a plain list (no wildcard)"
+if grep -E '^    resources:' "$tmp/rbac.yaml" | grep -qE 'secrets|configmaps|pods/exec|pods/portforward|pods/attach|serviceaccounts|nodes'; then
+    fail "ops-agent-rbac grants a forbidden resource"
+fi
+[ "$(grep -c 'services/proxy' <(grep '^    resources:' "$tmp/rbac.yaml"))" = 1 ] || fail "services/proxy must appear in exactly one rule"
+grep -A1 -xE '    resources: \["services/proxy"\]' "$tmp/rbac.yaml" | grep -qxF '    resourceNames: ["kube-prometheus-stack-prometheus:9090", "loki:3100"]' \
+    || fail "services/proxy is not limited to the Prometheus and Loki services"
+for opt in rules=x verbs=delete serviceAccountName=default namespace=kube-system; do
+    if helm template ops-agent-rbac ops-agent-rbac --set "$opt" >/dev/null 2>&1; then fail "ops-agent-rbac accepted --set $opt"; fi
 done
 
 echo "== secrets are only referenced, never written (absolute rule 2)"

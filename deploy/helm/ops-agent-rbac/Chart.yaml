@@ -1,0 +1,6 @@
+apiVersion: v2
+name: ops-agent-rbac
+description: ops-agent(MCP 읽기 도구)가 kubectl --as 로 흉내내는 읽기 전용 ServiceAccount 와 Role. 쓰기 동사·Secret·exec·port-forward 는 주지 않는다.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

@@ -17,7 +17,7 @@ KIS(한국투자증권) Open API로 **코스피200 선물·옵션 시세를 수�
    - 시뮬레이터는 키가 필요 없다. 시뮬레이터를 쓸 때 실제 키를 넣지 않는다.
 3. **실제 시세 캡처를 저장소와 공개 게시물에 넣지 않는다.** KIS에서 실제로 받은 메시지·화면 캡처·덤프를 커밋, 테스트 리소스, 문서 예시, 이슈·PR 첨부, 블로그·영상으로 올리지 않는다. 테스트와 문서의 데이터는 `simulator` 가 만든 값이나 손으로 만든 합성값만 쓰고, 합성이라고 표시한다.
    - **Claude 프롬프트에 넣는 것은 허용한다.** API 로 받은 시세는 공개 데이터라는 사용자 결정(2026-11-19). 이 규칙이 막는 것은 저장소와 공개 게시물이다(KIS 제휴 안내: 개인 본인 매매용만 허용, 재배포 불가. `margin-watch-plan/sections/04_boundaries.md`). 키·계좌번호는 프롬프트에도 넣지 않는다.
-4. **커밋 전에 테스트가 통과해야 한다.** `./gradlew test` 가 통과한 상태에서만 커밋하고, 실패하는 테스트를 건너뛰거나 지워서 통과시키지 않는다. 동작을 바꾸면 그 동작을 확인하는 테스트를 같은 커밋에 넣는다.
+4. **커밋 전에 테스트가 통과해야 한다.** `./gradlew test` 가 통과한 상태에서만 커밋하고(`ops-agent/` 를 바꾼 커밋은 `./ops-agent/check.sh` 도 통과해야 한다, 2026-12-02 추가), 실패하는 테스트를 건너뛰거나 지워서 통과시키지 않는다. 동작을 바꾸면 그 동작을 확인하는 테스트를 같은 커밋에 넣는다.
 5. **PR마다 AI 활용 내용을 기록한다.** PR 본문의 'AI 활용' 칸에 맡긴 것 / 직접 바꾼 것 / 검증한 방법을 적는다(`.github/pull_request_template.md`). Claude가 PR을 만들 때는 이 칸을 채우고, 사람이 확인한다.
 
 ## 함께 지키는 것
@@ -49,6 +49,7 @@ KIS(한국투자증권) Open API로 **코스피200 선물·옵션 시세를 수�
 | `risk` | 있음 | collector 가 쌓은 tick_trade 를 읽기만 한다(Flyway 끔). 단일 선물 가상 포지션의 손익·위탁/유지증거금·마진콜·마진콜 가격, 베이시스(KIS 체결 메시지 값), 거래일별 미결제약정. REST API 3개와 health, OpenAPI(127.0.0.1:8082, [docs/risk-api.md](docs/risk-api.md)) |
 
 | `deploy` | 있음 | 로컬 쿠버네티스(k3d)와 Helm 차트. `deploy/k3d`(cluster.yaml, up.sh, down.sh, `create-secrets.sh`: `.env` 에서 Secret 둘 만들기, `test-create-secrets.sh`), `deploy/helm/collector`(replicas 1 고정·Recreate·HPA 없음)·`risk`·`postgres`(StatefulSet+PVC, 계정은 Secret 이름만)·`pg-backup`(매일 06:30 pg_dump CronJob+PVC), `deploy/backup`(PC 로 꺼내기·예약 작업 등록·복원 연습 스크립트), `deploy/helm/check.sh`(차트 검사, create-secrets 테스트 포함). 클러스터에 앱을 올리는 순서는 [docs/deploy-k3d.md](docs/deploy-k3d.md). 왜 k3d 인지는 [docs/adr/0001-local-cluster.md](docs/adr/0001-local-cluster.md) |
+| `ops-agent` | 있음 | Claude 가 운영 상태를 **읽기만** 하는 MCP 서버(Python 3.13, uv, Gradle 밖). `mw-prometheus`(질문 6개 고정, 자유 PromQL 없음). kubectl 은 `ops_agent/kube.py` 한 곳에서 전용 읽기 계정을 흉내내어(`--as`) 부른다. 권한은 `deploy/helm/ops-agent-rbac`. 쓰기·Secret·주문 성격의 도구를 만들지 않는다. [ops-agent/README.md](ops-agent/README.md) |
 
 ```
 ./gradlew test                       # 전체 테스트 (커밋 전 필수)
@@ -60,6 +61,7 @@ KIS(한국투자증권) Open API로 **코스피200 선물·옵션 시세를 수�
 docker compose --profile app up -d --build                     # DB + collector + risk 컨테이너, KIS 실전 시세 (docs/dev-setup.md)
 ./deploy/k3d/up.sh [--import]                                  # PC 안 k3d 클러스터 만들기, --import 로 collector·risk 이미지 넣기 (down.sh 로 지움)
 ./deploy/helm/check.sh                                         # Helm 차트 검사(helm lint·template, collector replicas 1·Recreate 확인)
+./ops-agent/check.sh                                           # ops-agent 시험(uv, 클러스터 없이 합성값). ops-agent 를 바꾸면 커밋 전 필수
 ```
 
 - 선물만 다룬다. 옵션은 v0.1 범위에서 뺐다(README 로드맵).
