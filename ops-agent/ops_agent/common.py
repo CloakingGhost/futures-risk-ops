@@ -3,19 +3,26 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from ops_agent.redact import redact_tree
+from ops_agent.redact import redact, redact_tree
 
 # 한국은 서머타임이 없다. Windows 에는 tzdata 가 없을 수 있어 고정 오프셋을 쓴다.
 KST = timezone(timedelta(hours=9))
 
 MIN_MINUTES = 1
 MAX_MINUTES = 360
+MAX_LINE_CHARS = 500
+MAX_TEXT_CHARS = 24_000  # MCP 출력 기본 상한(25,000 토큰)의 절반을 넘지 않게
+
+# 터미널 제어 문자와 ANSI 색 코드는 지운다(탭은 남긴다)
+_ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+CONTROL_CHARS = re.compile(r"[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029]")
 
 SAFETY_INSTRUCTIONS = (
     "Read-only view of the margin-watch operations data. "
@@ -62,6 +69,22 @@ def parse_end(end: str | None, retention: timedelta, now: datetime) -> datetime:
 
 def short_time(epoch: float) -> str:
     return datetime.fromtimestamp(epoch, KST).strftime("%m-%d %H:%M:%S")
+
+
+def clean_line(line: str) -> str:
+    """로그·describe 한 줄. 가린 다음에 자른다: 자른 뒤에 가리면 잘린 비밀값 앞부분이 모양에 안 맞아 새 나갈 수 있다."""
+    line = redact(CONTROL_CHARS.sub(" ", _ANSI.sub("", line.rstrip("\r\n"))))
+    return line if len(line) <= MAX_LINE_CHARS else line[:MAX_LINE_CHARS] + "…"
+
+
+def keep_newest(lines: list[str]) -> tuple[list[str], int]:
+    """전체 글자 수 상한을 넘으면 앞(오래된) 줄부터 뺀다. (남은 줄, 뺀 수)"""
+    size = sum(len(line) for line in lines)
+    dropped = 0
+    while dropped < len(lines) and size > MAX_TEXT_CHARS:
+        size -= len(lines[dropped])
+        dropped += 1
+    return lines[dropped:], dropped
 
 
 def respond(source: str, query: dict[str, Any], coverage: dict[str, Any] | None, **body: Any) -> dict[str, Any]:

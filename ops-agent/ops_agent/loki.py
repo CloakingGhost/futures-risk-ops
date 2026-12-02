@@ -6,22 +6,18 @@
 from __future__ import annotations
 
 import json
-import re
 from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import urlencode
 
 from ops_agent import common, kube
-from ops_agent.redact import redact
 
 RETENTION = timedelta(hours=72)  # deploy/monitoring/loki-values.yaml 의 retention_period
 NAMESPACE = "margin-watch"
 APPS = ("collector", "risk", "postgres", "pg-backup")
 LEVELS = ("any", "info", "warn", "error")
 MAX_LINES = 200
-MAX_LINE_CHARS = 500
 MAX_CONTAINS_CHARS = 100
-MAX_TEXT_CHARS = 24_000  # MCP 출력 기본 상한(25,000 토큰)의 절반을 넘지 않게
 
 # 레벨 -> 본문 줄 필터. Loki 의 detected_level 라벨은 collector 의 WARN·ERROR 를 unknown 으로 분류해 쓰지 않는다.
 _SPRING = {"info": '|= " INFO "', "warn": '|= " WARN "', "error": '|= " ERROR "'}
@@ -31,10 +27,6 @@ LEVEL_FILTERS: dict[str, dict[str, str]] = {
     "postgres": {"info": '|= "LOG: "', "warn": '|= "WARNING: "', "error": '|~ "(ERROR|FATAL|PANIC): "'},
     "pg-backup": {},  # 셸 스크립트 출력이라 레벨이 없다
 }
-
-# 터미널 제어 문자와 ANSI 색 코드는 지운다(탭은 남긴다)
-_ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
-_CONTROL = re.compile(r"[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029]")
 
 
 def _quote(text: str) -> str:
@@ -47,7 +39,7 @@ def build_query(app: str, level: str, contains: str) -> str:
         raise common.InputError(f"app must be one of {list(APPS)}")
     if level not in LEVELS:
         raise common.InputError(f"level must be one of {list(LEVELS)}")
-    if len(contains) > MAX_CONTAINS_CHARS or _CONTROL.search(contains) or "\t" in contains:
+    if len(contains) > MAX_CONTAINS_CHARS or common.CONTROL_CHARS.search(contains) or "\t" in contains:
         raise common.InputError(f"contains must be at most {MAX_CONTAINS_CHARS} characters without control characters")
     parts = [f'{{namespace="{NAMESPACE}", app="{app}"}}']
     if level != "any":
@@ -57,12 +49,6 @@ def build_query(app: str, level: str, contains: str) -> str:
     if contains:
         parts.append(f"|= {_quote(contains)}")
     return " ".join(parts)
-
-
-def _clean(line: str) -> str:
-    # 가린 다음에 자른다. 자른 뒤에 가리면 잘린 비밀값 앞부분이 모양에 안 맞아 새 나갈 수 있다
-    line = redact(_CONTROL.sub(" ", _ANSI.sub("", line.rstrip("\r\n"))))
-    return line if len(line) <= MAX_LINE_CHARS else line[:MAX_LINE_CHARS] + "…"
 
 
 def _format_time(nanos: int) -> str:
@@ -114,13 +100,9 @@ def search(
     entries.sort(key=lambda entry: entry[0])
     hit_limit = len(entries) >= limit
     entries = entries[-limit:]
-    lines = [f"{_format_time(nanos)} {pod} | {_clean(line)}" for nanos, pod, line in entries]
-
-    dropped = 0
-    size = sum(len(line) for line in lines)
-    while lines and size > MAX_TEXT_CHARS:
-        size -= len(lines.pop(0))
-        dropped += 1
+    lines, dropped = common.keep_newest(
+        [f"{_format_time(nanos)} {pod} | {common.clean_line(line)}" for nanos, pod, line in entries]
+    )
 
     coverage = {
         "returned_lines": len(lines),
