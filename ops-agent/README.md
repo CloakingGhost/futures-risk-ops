@@ -33,6 +33,37 @@ claude mcp list                                                    # 세 서버�
 claude --tools "" --strict-mcp-config --mcp-config .mcp.json       # Bash 없이 도구만으로 조사할 때
 ```
 
+## 사용 예
+
+Docker 와 k3d 클러스터를 켜고 `futures-risk-ops/` 에서 `claude` 를 연다. 연결 상태는 세션 안에서 `/mcp` 로 본다.
+도구 이름을 몰라도 말로 물으면 된다.
+
+| 이렇게 물으면 | 주로 쓰는 도구 |
+|---|---|
+| "지난 1시간 수집 상태 괜찮았어?" | `prom_query`(`received_volume`) |
+| "어제 18시부터 24시까지 누락 있었어?" | `prom_query`(`missing_volume`) |
+| "collector 의 최근 경고와 오류를 확인해 줘" | `loki_search` |
+| "지금 파드 상태와 재시작 횟수를 알려 줘" | `k8s_get` |
+| "collector 가 왜 재시작했는지 찾아 줘" | `k8s_describe`, `k8s_logs`, `k8s_events` |
+
+사건을 조사시킬 때는 시각과 근거 형식을 함께 적는다.
+
+```
+YYYY-MM-DD 08:40~09:20(KST)에 체결이 안 들어온 이유를 조사해 줘.
+근거로 지표 이름과 로그 시각을 적고, "기록 없음"과 "0건"을 구분해.
+확인하지 못한 것은 확인하지 못했다고 해.
+```
+
+지난 일은 남아 있는 동안에 묻는다.
+
+| 대상 | 남아 있는 기간 | 한 번에 |
+|---|---|---|
+| 지표 | 7일 | 최대 6시간 |
+| 로그 | 72시간 | 최대 6시간, 200줄 |
+| 쿠버네티스 이벤트 | 약 1시간 | 최대 60분 |
+
+PC 의 전원 상태, DB 안의 데이터, `monitoring` 네임스페이스의 파드는 볼 수 없다.
+
 ## 권한 적용 (한 번)
 
 도구는 관리자 kubeconfig 로 `--as=system:serviceaccount:margin-watch:ops-agent-reader` 를 붙여 부른다. 토큰을 만들거나 저장하지 않는다.

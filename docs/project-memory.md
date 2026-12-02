@@ -18,6 +18,7 @@ KIS API 로 코스피200 선물·옵션을 다루는 개인 개발자용 셀프 
 | Day 5 | 아직. `main` 에서 새 브랜치로 시작 | [open-items.md](history/open-items.md) |
 | Day 6 | 아직 | |
 | U1 | 완료, PR #20·#21·#22 병합(2026-12-01). 알람 오탐 수정·알람 시험·런북·백업과 복원 | [open-items.md](history/open-items.md), `docs/ops-log/2026-11-30-u1-*`·`2026-12-0*-u1-*` |
+| U2 | 완료, PR #24·#25·#26 병합(2026-12-02). Claude 가 지표·로그·파드 상태를 읽기만 하는 MCP 3종 | [../ops-agent/README.md](../ops-agent/README.md), [ai-log](ai-log/2026-12-02-u2-mcp-compare.md) |
 
 일정상 2026-11-01 은 Day 6 를 시작할 날이지만, 밀린 Day 5 까지 포함해서 작업한다(사용자 결정, 2026-11-01). Day 5 를 먼저 끝내고 Day 6 로 넘어간다.
 
@@ -31,6 +32,7 @@ KIS API 로 코스피200 선물·옵션을 다루는 개인 개발자용 셀프 
 - compose 기본은 DB·collector·risk 3개이고 KIS 모의투자에 붙는다. 시뮬레이터는 `--profile sim` 으로 테스트·데모·장애 실험 때만 띄운다.
 - 알람은 8개를 유지한다. 종가 단일가는 시각이 아니라 collector 가 세션 캘린더로 계산한 `collector_closing_auction` 으로 뺀다. 디스크 알람은 이 프로그램 할당 60GB 의 80%(48GB)(사용자 결정 2026-11-30).
 - 백업은 매일 06:30 CronJob(클러스터 7개) + 16:15 Windows 예약 작업으로 PC 복사(30개). 복원 연습은 `restore-check` 네임스페이스에서만 한다. 절전 때문에 늦는 것은 상시 서버 전제로 고치지 않는다(사용자 결정 2026-12-02).
+- AI 의 운영 조사는 읽기만 한다(U2, 2026-12-02): PC 에서 도는 MCP, 전용 읽기 계정을 `--as` 로 흉내내기, margin-watch 네임스페이스만, 쓰기·Secret 도구를 만들지 않는다.
 - 증거금률은 상품마다 다르고 KRX 가 매월 조정한다. 코스피200 선물은 2026-10 기준 위탁 21.750%, 유지 14.50%. 주식선물(SK하이닉스, 삼성전자 등)은 나중에 추가 예정. [margin-rates.md](history/margin-rates.md)
 
 ## 상세 파일 목록

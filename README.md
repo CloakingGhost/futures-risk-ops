@@ -11,6 +11,7 @@ KIS(한국투자증권) Open API로 코스피200 선물 시세를 자기 PC에�
 | `db` | Flyway 마이그레이션 |
 | `collector` | 근월물을 골라 실시간 체결·호가를 받아 PostgreSQL 에 쌓는다. 지표는 [docs/metrics.md](docs/metrics.md) |
 | `risk` | 가상 포지션의 증거금·마진콜 계산, 베이시스, 거래일별 미결제약정 API. 사용법은 [docs/risk-api.md](docs/risk-api.md), 계산 사례는 [docs/margin-cases.md](docs/margin-cases.md) |
+| `ops-agent` | Claude 가 수집기의 지표·로그·파드 상태를 읽기만 하는 MCP 서버. 설치와 질문 예시는 [ops-agent/README.md](ops-agent/README.md) |
 
 ## 로드맵
 
