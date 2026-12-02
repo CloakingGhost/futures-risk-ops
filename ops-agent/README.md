@@ -21,6 +21,9 @@ uv sync --frozen        # 패키지는 ops-agent/.venv 에만 깔린다
 
 ## Claude Code 에 붙이기
 
+서버는 `python -m` 으로 띄운다. 콘솔 스크립트(`mw-*.exe`)로 띄우면 Windows 에서 서버가 떠 있는 동안 uv 가 패키지를 다시 설치하지 못해
+`./ops-agent/check.sh` 가 실패한다.
+
 저장소 루트의 `.mcp.json` 에 두 서버가 있다. `futures-risk-ops/` 에서 Claude Code 를 열면 처음 한 번 서버 승인을 묻는다. 상위 폴더에서 연 세션에는 뜨지 않는다.
 먼저 `uv sync --frozen` 을 해 둔다(안 하면 서버를 처음 켤 때 설치하느라 늦다).
 
