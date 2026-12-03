@@ -206,6 +206,9 @@ if [ "$docker_ready" = 1 ]; then
     }
     loki_image="$(grep -E '^ +image: ' "$tmp/loki-sts.yaml" | head -1 | sed -E 's/^ +image: //; s/"//g')"
     alloy_image="$(grep -E '^ +image: ' "$tmp/alloy-ds.yaml" | head -1 | sed -E 's/^ +image: //; s/"//g')"
+    # 리눅스의 mktemp -d 는 700 이라 root 가 아닌 사용자로 도는 이미지(Loki uid 10001)가 마운트한 파일을 읽지 못한다.
+    # 렌더링한 설정(합성 values, 비밀 없음)만 들어 있으므로 읽기를 연다. Windows(Docker Desktop)에서는 영향이 없다
+    chmod -R a+rX "$tmp"
     if pull_or_skip "$loki_image"; then
         cp "$tmp/loki-config.yaml" "$tmp/loki-config.verify.yaml"
         MSYS_NO_PATHCONV=1 docker run --rm -v "$tmp_win:/c" "$loki_image" -config.file=/c/loki-config.verify.yaml -verify-config >"$tmp/loki-verify.out" 2>&1 \
