@@ -4,12 +4,14 @@
 # 키·DB 계정은 이미지에 넣지 않고 실행할 때 환경변수로 받는다(compose.yaml).
 
 FROM eclipse-temurin:17-jdk AS build
+# CI 만 넘긴다(-I .github/ci-init.gradle: Maven Central 미러를 먼저 본다, docs/ci.md). PC 빌드는 비어 있다
+ARG GRADLE_ARGS=""
 WORKDIR /src
 COPY . .
 # Windows 에서 복사하면 실행 권한이 빠질 수 있어 다시 준다. 테스트는 이미지 밖(./gradlew test)에서 돌린다
 RUN --mount=type=cache,target=/root/.gradle \
     chmod +x gradlew \
-    && ./gradlew --no-daemon -q :collector:bootJar \
+    && ./gradlew --no-daemon -q $GRADLE_ARGS :collector:bootJar \
     && find collector/build/libs -name '*.jar' ! -name '*-plain.jar' -exec cp {} /app.jar \;
 
 FROM eclipse-temurin:17-jre
