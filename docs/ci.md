@@ -52,6 +52,12 @@
 
 고칠 수 없는(베이스 이미지 패치 대기 등) HIGH·CRITICAL 이 있을 때만 `.trivyignore` 에 한 줄씩 더한다. 바로 위 주석에 사유와 다시 볼 날을 적고, 만료일(`exp:`)을 반드시 둔다. 만료일이 지나면 예외가 풀려 CI 가 다시 실패한다. `--ignore-unfixed` 라서 고친 판이 없는 취약점은 처음부터 세지 않는다.
 
+### 첫 실행 결과와 조치 (2026-12-03, PR #28)
+- 처음 CI 의 Trivy 가 collector·risk 이미지에서 각각 43건(HIGH 34, CRITICAL 9)을 찾았다. OS(ubuntu) 계층은 0건이었고, 모두 app.jar 안의 Spring Boot 3.3.5 의존성(tomcat 10.1.31, jackson 2.17.2, spring 6.1, postgresql 42.7.4 등)에서 나왔다.
+- 사용자 결정에 따라 Boot 를 3.5.16(3.x 마지막 판)으로 올렸다. 그 판에도 남는 것은 루트 `build.gradle` 에서 고친 패치판으로 덮어썼다(tomcat 10.1.62, jackson 2.21.8, postgresql 42.7.14).
+- Boot 3.5 부터 OkHttp 버전을 관리하지 않아, 원래 쓰던 4.12.0 을 BOM 으로 적었다.
+- 고친 판이 Spring Framework 7(Boot 4)에만 있는 CVE-2026-47884(XsltView, 우리는 쓰지 않음)은 `.trivyignore` 에 만료일 2027-01-31 로 두었다. Boot 4 로 옮길 때 지운다.
+
 ## gitleaks 가 찾았을 때
 
 1. 값이 진짜 비밀이면 **먼저 그 키를 폐기·재발급**한다(공개 저장소라 이력에 남은 값은 이미 새었다고 본다). 그다음 커밋을 고친다.

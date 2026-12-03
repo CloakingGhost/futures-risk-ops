@@ -23,8 +23,8 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     // 지표: /actuator/prometheus 를 연다. 스프링 자동 지표(jvm_*, hikaricp_*, http_server_requests_*)만 나온다(docs/metrics.md)
     implementation 'io.micrometer:micrometer-registry-prometheus'
-    // OpenAPI 문서(/v3/api-docs)와 화면(/swagger-ui.html). Spring Boot 가 버전을 관리하지 않아 3.3 과 맞는 버전을 적는다
-    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.6.0'
+    // OpenAPI 문서(/v3/api-docs)와 화면(/swagger-ui.html). Spring Boot 가 버전을 관리하지 않아 Boot 3.5 와 맞는 2.8.x 를 적는다
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.17'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     // 테스트에서만 db 모듈 마이그레이션으로 임시 PostgreSQL 에 스키마를 만든다. Docker 가 없으면 그 테스트만 건너뛴다.
