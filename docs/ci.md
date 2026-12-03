@@ -9,7 +9,7 @@
 | `gradle` | `./gradlew test`. 실패하면 시험 보고서를 아티팩트로 7일 보관(합성 데이터만) | JDK 17(temurin), Docker(Testcontainers) |
 | `charts` | `deploy/monitoring/check.sh`(끝에 `deploy/helm/check.sh` 포함), `check-dashboards.sh`, `check-logging.sh` | helm 4.3.2, helm 저장소 grafana·prometheus-community, Docker(promtool·Loki·Alloy 이미지), python3 |
 | `ops-agent` | `ops-agent/check.sh`(`uv run --frozen pytest`) | uv 0.8.5, Python 3.13 |
-| `scripts` | `.github/check-workflows.sh`와 그 시험, `deploy/backup/*.ps1` 문법(파서로 읽기만, 실행하지 않음) | bash, pwsh(러너에 있음) |
+| `scripts` | `.github/check-workflows.sh`와 그 시험, `.github/gradle-retry.sh` 시험, `deploy/backup/*.ps1` 문법(파서로 읽기만, 실행하지 않음) | bash, pwsh(러너에 있음) |
 | `secrets` | gitleaks. PR 은 그 PR 의 커밋(`base..head`)만, main 푸시·수동 실행은 전체 이력. 찾은 값은 `--redact` 로 가린다 | Docker |
 | `images` | collector·risk 이미지를 빌드만 하고(올리지 않음) Trivy 로 검사. 고칠 수 있는 HIGH·CRITICAL 이 있으면 실패 | Docker |
 | `ingest-repeat` | 수동 실행(`workflow_dispatch`)에서 `repeat-ingest` 를 1~10 으로 줄 때만. `IngestThroughputTest` 를 N번 돌려 실패 수를 요약에 적는다 | JDK 17 |
@@ -56,7 +56,8 @@
 - 처음 CI 의 Trivy 가 collector·risk 이미지에서 각각 43건(HIGH 34, CRITICAL 9)을 찾았다. OS(ubuntu) 계층은 0건이었고, 모두 app.jar 안의 Spring Boot 3.3.5 의존성(tomcat 10.1.31, jackson 2.17.2, spring 6.1, postgresql 42.7.4 등)에서 나왔다.
 - 사용자 결정에 따라 Boot 를 3.5.16(3.x 마지막 판)으로 올렸다. 그 판에도 남는 것은 루트 `build.gradle` 에서 고친 패치판으로 덮어썼다(tomcat 10.1.62, jackson 2.21.8, postgresql 42.7.14).
 - Boot 3.5 부터 OkHttp 버전을 관리하지 않아, 원래 쓰던 4.12.0 을 BOM 으로 적었다.
-- 고친 판이 Spring Framework 7(Boot 4)에만 있는 CVE-2026-47884(XsltView, 우리는 쓰지 않음)은 `.trivyignore` 에 만료일 2027-01-31 로 두었다. Boot 4 로 옮길 때 지운다.
+- 그 뒤 남은 1건은 CVE-2026-47890(spring-webmvc CRITICAL, SSE 스트림, 우리는 SSE 를 쓰지 않음)이다. 고친 판이 Spring Framework 7(Boot 4)에만 있어 `.trivyignore` 에 만료일 2027-01-31 로 두었다. Boot 4 로 옮길 때 지운다.
+- 같은 날 gradle 잡이 Maven Central 의 429(요청 제한)로 두 번 실패했다. 의존성을 못 받은 경우에만 다시 시도하도록 `.github/gradle-retry.sh` 로 부른다. 시험이 실패한 경우에는 다시 시도하지 않는다. setup-gradle 캐시는 main 에서만 저장되므로, 병합 뒤에는 PR 실행이 캐시를 읽어 내려받는 양이 줄어든다.
 
 ## gitleaks 가 찾았을 때
 

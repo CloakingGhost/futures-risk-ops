@@ -46,8 +46,9 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      # Maven Central 이 러너 IP 에 429 를 줄 때만 다시 시도한다. 시험 실패는 다시 시도하지 않는다(.github/gradle-retry.sh)
       - name: ./gradlew test
-        run: ./gradlew test
+        run: bash .github/gradle-retry.sh test
       - name: Upload test reports (synthetic data only)
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -97,7 +98,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Workflow rules (pinned actions and images, no secrets)
-        run: bash .github/check-workflows.sh && bash .github/test-check-workflows.sh
+        run: bash .github/check-workflows.sh && bash .github/test-check-workflows.sh && bash .github/test-gradle-retry.sh
       # 예약 작업용 ps1 은 리눅스에서 실행할 수 없어 문법만 본다(실행하지 않는다)
       - name: PowerShell syntax (deploy/backup/*.ps1, parse only)
         shell: pwsh
@@ -182,7 +183,7 @@ jobs:
         run: |
           failed=0
           for i in $(seq 1 "$REPEAT"); do
-              if ./gradlew :collector:test --tests 'com.futuresriskops.collector.IngestThroughputTest' --rerun; then
+              if bash .github/gradle-retry.sh :collector:test --tests 'com.futuresriskops.collector.IngestThroughputTest' --rerun; then
                   echo "run $i: pass"
               else
                   echo "run $i: FAIL"
