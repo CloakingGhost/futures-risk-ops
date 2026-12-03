@@ -1,0 +1,67 @@
+# CI (`.github/workflows/ci.yml`)
+
+2026-12-03 추가(U3 PR-A). PR 과 main 푸시마다 저장소의 기존 검사를 리눅스 러너에서 그대로 부르고, 비밀값 검사(gitleaks)와 이미지 취약점 검사(Trivy)를 더한다. 검사 내용은 각 스크립트에 있고 워크플로는 부르기만 한다. 검사를 줄여서 통과시키지 않는다(절대 규칙 4).
+
+## 잡
+
+| 잡 | 하는 일 | 필요한 것 |
+|---|---|---|
+| `gradle` | `./gradlew test`. 실패하면 시험 보고서를 아티팩트로 7일 보관(합성 데이터만) | JDK 17(temurin), Docker(Testcontainers) |
+| `charts` | `deploy/monitoring/check.sh`(끝에 `deploy/helm/check.sh` 포함), `check-dashboards.sh`, `check-logging.sh` | helm 4.3.2, helm 저장소 grafana·prometheus-community, Docker(promtool·Loki·Alloy 이미지), python3 |
+| `ops-agent` | `ops-agent/check.sh`(`uv run --frozen pytest`) | uv 0.8.5, Python 3.13 |
+| `scripts` | `.github/check-workflows.sh`와 그 시험, `deploy/backup/*.ps1` 문법(파서로 읽기만, 실행하지 않음) | bash, pwsh(러너에 있음) |
+| `secrets` | gitleaks. PR 은 그 PR 의 커밋(`base..head`)만, main 푸시·수동 실행은 전체 이력. 찾은 값은 `--redact` 로 가린다 | Docker |
+| `images` | collector·risk 이미지를 빌드만 하고(올리지 않음) Trivy 로 검사. 고칠 수 있는 HIGH·CRITICAL 이 있으면 실패 | Docker |
+| `ingest-repeat` | 수동 실행(`workflow_dispatch`)에서 `repeat-ingest` 를 1~10 으로 줄 때만. `IngestThroughputTest` 를 N번 돌려 실패 수를 요약에 적는다 | JDK 17 |
+| `ci` | 위 잡이 모두 성공했는지 모은다(`ingest-repeat` 는 건너뛰어도 된다). **필수 검사로 거는 것은 이 잡 하나** | |
+
+수동 실행: `gh workflow run ci.yml --ref <브랜치> -f repeat-ingest=10` (저장소 쓰기 권한이 있는 사람만).
+
+## 고정한 버전
+
+외부 액션은 태그가 아니라 **커밋 SHA 40자**로 부르고 같은 줄 주석에 버전을 적는다. 2026-03-19~23 Trivy 공급망 사고(GHSA-69fq-xp46-6x23)에서 trivy-action 태그 76개가 바뀌어 비밀을 훔치는 코드가 돌았다. 태그는 옮길 수 있지만 커밋 SHA 는 옮길 수 없다. 같은 이유로 gitleaks·Trivy 는 컨테이너 이미지를 **다이제스트(sha256)** 로 부른다(액션을 쓰지 않는다. gitleaks-action 은 MIT 가 아닌 자체 라이선스다).
+
+| 무엇 | 버전 | 릴리스 날짜 | 고정 값 |
+|---|---|---|---|
+| actions/checkout | v7.0.1 | 2026-07-20 | `3d3c42e5aac5ba805825da76410c181273ba90b1` |
+| actions/setup-java | v6.3.0 | 2026-11-14 | `d1374f8ac74474200d16ef8ecee22c7ae7a51880` |
+| gradle/actions/setup-gradle | v6.4.1 | 2026-10-28 | `8da46b539cd8fe6ab27ca75128919a18d757604c` |
+| astral-sh/setup-uv | v10.3.3 | 2026-10-28 | `68559e99cc807c1eb7e9238fd43a15bba460eec2` |
+| azure/setup-helm | v5.1.0 | 2026-11-09 | `2f5e7bc67f1f9972ab16657bb795f36d8f04de0e` |
+| actions/upload-artifact | v7.0.2 | 2026-10-07 | `cf430e030ddbb5b0abf93d22962f4752f3646cd9` |
+| gitleaks 이미지 | v8.30.1 | 2026-03-21 | `sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f` |
+| Trivy 이미지 | 0.76.2 | 2026-11-05 | `sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb` |
+| helm | v4.3.2 | | PC 와 같다(`docs/history/open-items.md`) |
+| 러너 | `ubuntu-24.04` | | `ubuntu-latest` 를 쓰지 않는다(판이 말없이 바뀌지 않게) |
+
+액션 SHA 는 `gh api repos/<소유자>/<저장소>/commits/<태그> -q .sha` 로, 이미지 다이제스트는 `docker buildx imagetools inspect <이미지>:<태그>` 로 얻었다(2026-12-03, 이미지는 ghcr.io 와 Docker Hub 의 다이제스트가 같음을 확인).
+
+### 버전 올리기
+1. 릴리스가 **2주 이상** 지난 것만 쓴다(사고가 나면 보통 며칠 안에 알려진다). 릴리스 노트와 보안 권고를 본다.
+2. 위 명령으로 SHA·다이제스트를 얻고 릴리스 페이지의 커밋과 같은지 본다.
+3. 워크플로와 이 표를 같은 PR 에서 고친다. 버전 올리기는 기능 변경과 섞지 않는다.
+
+## 지키는 것 (`.github/check-workflows.sh` 가 확인)
+
+- 액션은 SHA 40자 + `# vX.Y.Z` 주석, `*_IMAGE` 는 다이제스트.
+- `secrets.*` 는 `GITHUB_TOKEN` 만. KIS 키·DB 계정·Slack 웹훅이 필요한 단계가 없다(시험은 Testcontainers·합성값, 절대 규칙 2). `pull_request_target` 을 쓰지 않는다.
+- 파일마다 맨 위 `permissions:`(기본 `contents: read`). 쓰기 권한은 필요한 잡에만 준다.
+- `.trivyignore` 예외는 `ID exp:YYYY-MM-DD` 형식(만료일 필수).
+
+## Trivy 예외 더하기
+
+고칠 수 없는(베이스 이미지 패치 대기 등) HIGH·CRITICAL 이 있을 때만 `.trivyignore` 에 한 줄씩 더한다. 바로 위 주석에 사유와 다시 볼 날을 적고, 만료일(`exp:`)을 반드시 둔다. 만료일이 지나면 예외가 풀려 CI 가 다시 실패한다. `--ignore-unfixed` 라서 고친 판이 없는 취약점은 처음부터 세지 않는다.
+
+## gitleaks 가 찾았을 때
+
+1. 값이 진짜 비밀이면 **먼저 그 키를 폐기·재발급**한다(공개 저장소라 이력에 남은 값은 이미 새었다고 본다). 그다음 커밋을 고친다.
+2. 합성값·예시라 잘못 잡힌 것이면 지문(fingerprint)만 `.gitleaksignore` 에 한 줄 더하고 사유를 커밋 메시지에 적는다. 값은 어디에도 옮겨 적지 않는다.
+3. 2026-12-03 처음 돌렸을 때(로컬, main 16e1f5e 의 이력 131개 커밋) 발견 0건이라 `.gitleaksignore` 는 없다.
+
+## main 병합 조건 (사용자 설정)
+
+GitHub 저장소 Settings → Rules → Rulesets → `protect-main-branch` → **Require status checks to pass** → `ci` 를 더한다. 잡을 더하거나 바꿔도 `ci` 잡이 모두 모으므로 이 설정은 그대로 둔다.
+
+## 리눅스에서 처음 도는 스크립트
+
+검사 스크립트는 PC 의 Git Bash 에서만 돌았다. CI 에서 처음 깨지면 스크립트를 고치고(검사 내용은 줄이지 않는다) PC Git Bash 에서도 다시 통과하는지 본다. `check-dashboards.sh`·`check-logging.sh` 는 실행 권한이 없는 채로 커밋돼 있어 `bash <파일>` 로 부른다.

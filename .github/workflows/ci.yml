@@ -1,0 +1,217 @@
+# CI: PR 마다, main 에 들어갈 때마다 기존 검사 전부 + gitleaks + Trivy 를 리눅스 러너에서 돌린다(U3 PR-A).
+# 검사 내용은 저장소의 스크립트에 있고, 이 파일은 그 스크립트를 부르기만 한다. 설명은 docs/ci.md.
+#
+# 지키는 것(.github/check-workflows.sh 가 확인한다):
+#   - 외부 액션은 커밋 SHA 40자로 고정하고 옆 주석에 버전을 적는다(2026-03 Trivy 태그 바꿔치기 사고, docs/ci.md)
+#   - 컨테이너 이미지(gitleaks·Trivy)는 다이제스트(sha256)로 고정한다
+#   - 비밀값을 쓰지 않는다. KIS 키·DB 계정·Slack 웹훅이 필요한 단계가 없다(시험은 Testcontainers·합성값)
+#   - 기본 권한은 읽기만
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      repeat-ingest:
+        description: "Run IngestThroughputTest this many extra times (0 = skip)"
+        type: choice
+        default: "0"
+        options: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]
+
+permissions:
+  contents: read
+
+concurrency:
+  # 같은 PR 에 새 커밋이 오면 앞 실행을 멈춘다. main 은 커밋마다 끝까지 돈다
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # 2026-11 릴리스(2주 이상 지난 것). 바꿀 때는 docs/ci.md '버전 올리기' 순서를 따른다
+  GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+  TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+  HELM_VERSION: v4.3.2
+  UV_VERSION: "0.8.5"
+
+jobs:
+  gradle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: ./gradlew test
+        run: ./gradlew test
+      - name: Upload test reports (synthetic data only)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gradle-test-reports
+          path: |
+            */build/reports/tests/
+            */build/test-results/
+          retention-days: 7
+
+  charts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: helm repos (charts pinned by version in the values files)
+        run: |
+          helm repo add grafana https://grafana.github.io/helm-charts
+          helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+          helm repo update
+      # monitoring/check.sh 는 끝에 deploy/helm/check.sh 를 부른다(create-secrets·backup 시험 포함)
+      - name: deploy/monitoring/check.sh (includes deploy/helm/check.sh)
+        run: bash deploy/monitoring/check.sh
+      - name: deploy/monitoring/check-dashboards.sh
+        run: bash deploy/monitoring/check-dashboards.sh
+      - name: deploy/monitoring/check-logging.sh
+        run: bash deploy/monitoring/check-logging.sh
+
+  ops-agent:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.13"
+      - name: ops-agent/check.sh
+        run: bash ops-agent/check.sh
+
+  scripts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Workflow rules (pinned actions and images, no secrets)
+        run: bash .github/check-workflows.sh && bash .github/test-check-workflows.sh
+      # 예약 작업용 ps1 은 리눅스에서 실행할 수 없어 문법만 본다(실행하지 않는다)
+      - name: PowerShell syntax (deploy/backup/*.ps1, parse only)
+        shell: pwsh
+        run: |
+          $failed = 0
+          foreach ($f in Get-ChildItem deploy/backup/*.ps1) {
+              $tokens = $null; $errors = $null
+              [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+              if ($errors.Count -gt 0) {
+                  $failed++
+                  $errors | ForEach-Object { Write-Host "FAIL: $($f.Name):$($_.Extent.StartLineNumber) $($_.Message)" }
+              } else {
+                  Write-Host "OK: $($f.Name)"
+              }
+          }
+          if ($failed -gt 0) { exit 1 }
+
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      # PR 은 그 PR 의 커밋만, main·수동 실행은 전체 이력을 본다. 찾은 값은 --redact 로 가린다
+      - name: gitleaks
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          log_opts=()
+          if [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ]; then
+              log_opts=("--log-opts=$BASE_SHA..$HEAD_SHA")
+              echo "scanning PR commits $BASE_SHA..$HEAD_SHA"
+          else
+              echo "scanning the full history"
+          fi
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" \
+              -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
+              "$GITLEAKS_IMAGE" git --redact --no-banner --exit-code 1 "${log_opts[@]}" /repo
+
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [collector, risk]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # 빌드만 하고 올리지 않는다(올리는 일은 PR-B 의 release 워크플로)
+      - name: docker build ${{ matrix.app }}
+        env:
+          APP: ${{ matrix.app }}
+        run: docker build -f "$APP/Dockerfile" -t "futures-risk-ops-$APP:ci" .
+      # 고칠 수 있는 HIGH·CRITICAL 이 하나라도 있으면 실패. 예외는 .trivyignore(ID exp:날짜 + 사유)
+      - name: trivy image ${{ matrix.app }}
+        env:
+          APP: ${{ matrix.app }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/trivy-cache"
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+              -v "$PWD:/work:ro" -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" \
+              "$TRIVY_IMAGE" image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+              --ignorefile /work/.trivyignore --no-progress "futures-risk-ops-$APP:ci"
+
+  ingest-repeat:
+    # 수동 실행에서 반복 값을 줄 때만 돈다. IngestThroughputTest 가 바쁜 PC 에서 가끔 실패해(open-items) 러너에서 N번 돌려 본다
+    if: github.event_name == 'workflow_dispatch' && inputs.repeat-ingest != '0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: IngestThroughputTest x ${{ inputs.repeat-ingest }}
+        env:
+          REPEAT: ${{ inputs.repeat-ingest }}
+        run: |
+          failed=0
+          for i in $(seq 1 "$REPEAT"); do
+              if ./gradlew :collector:test --tests 'com.futuresriskops.collector.IngestThroughputTest' --rerun; then
+                  echo "run $i: pass"
+              else
+                  echo "run $i: FAIL"
+                  failed=$((failed + 1))
+              fi
+          done
+          echo "IngestThroughputTest: $failed failed of $REPEAT runs" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$failed" = 0 ]
+
+  # 필수 검사로 거는 것은 이 잡 하나다(Settings → Rules → protect-main-branch → Require status checks → 'ci').
+  # 잡을 더하거나 이름을 바꿔도 필수 검사 설정은 그대로 둘 수 있다
+  ci:
+    if: always()
+    needs: [gradle, charts, ops-agent, scripts, secrets, images, ingest-repeat]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: All jobs passed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | python3 -I -c '
+          import json, sys
+          needs = json.load(sys.stdin)
+          bad = {k: v["result"] for k, v in needs.items()
+                 if not (v["result"] == "success" or (k == "ingest-repeat" and v["result"] == "skipped"))}
+          for k, v in needs.items():
+              print(k + ": " + v["result"])
+          if bad:
+              print("FAIL: " + json.dumps(bad))
+              sys.exit(1)
+          '

@@ -27,6 +27,7 @@ class DailyCloseSchedulerTest {
 
     private final List<LocalDate> requestedTo = new CopyOnWriteArrayList<>();
     private DailyCloseScheduler scheduler;
+    private DailyCloseJob job;
 
     @AfterEach
     void stop() {
@@ -49,10 +50,21 @@ class DailyCloseSchedulerTest {
                 return bars.size();
             }
         };
-        var job = new DailyCloseJob(source, repo, TestCalendars.fixed(), FuturesContracts::empty, TickTrade.Source.KIS,
+        job = new DailyCloseJob(source, repo, TestCalendars.fixed(), FuturesContracts::empty, TickTrade.Source.KIS,
                 clock, new DailyCloseProperties(true, LocalTime.of(16, 0), Duration.ofMinutes(15), 5, List.of("F"), runOnStart));
         scheduler = new DailyCloseScheduler(job, clock, runOnStart);
         return scheduler;
+    }
+
+    /**
+     * 다음 실행이 {@code expected} 인지 본다. 기준은 스케줄러가 잡았던 실행 시각({@code runTimeOn(today)}, 16:00)이다. 타이머가 1ms 미만
+     * 일찍 깨면 {@code lastSuccess} 가 15:59:59.999 라서 그것을 기준으로 구하면 같은 날 16:00 이 나온다. 스케줄러도 같은 이유로
+     * {@code planned} 와 now 중 늦은 쪽을 기준으로 쓴다({@link DailyCloseScheduler}).
+     */
+    private static void assertNextRunIs(DailyCloseJob job, LocalDate today, LocalDate expected) {
+        Instant planned = job.runTimeOn(today).orElseThrow();
+        Instant after = job.lastSuccess().isBefore(planned) ? planned : job.lastSuccess();
+        assertEquals(expected, LocalDate.ofInstant(job.nextRunAfter(after), KST), "the next run is the next trading day");
     }
 
     private void awaitRequests(int n) throws InterruptedException {
@@ -60,6 +72,17 @@ class DailyCloseSchedulerTest {
         while (requestedTo.size() < n) {
             if (System.nanoTime() > end) {
                 throw new AssertionError("timed out waiting for " + n + " request(s), got " + requestedTo);
+            }
+            Thread.sleep(20);
+        }
+    }
+
+    /** 요청이 끝난 뒤 성공이 기록되기까지(같은 스레드에서 upsert 다음에 기록된다) 기다린다. */
+    private void awaitSuccess() throws InterruptedException {
+        long end = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (job.lastSuccess() == null) {
+            if (System.nanoTime() > end) {
+                throw new AssertionError("timed out waiting for a successful run");
             }
             Thread.sleep(20);
         }
@@ -105,8 +128,7 @@ class DailyCloseSchedulerTest {
         assertEquals(List.of(LocalDate.of(2026, 11, 17)), requestedTo, "the scheduled run includes today");
         assertNotNull(job.lastSuccess(), "the run counts as a success");
         assertEquals(LocalDate.of(2026, 11, 17), LocalDate.ofInstant(job.lastSuccess(), KST));
-        assertEquals(LocalDate.of(2026, 11, 18), LocalDate.ofInstant(job.nextRunAfter(job.lastSuccess()), KST),
-                "the next run is the next trading day");
+        assertNextRunIs(job, LocalDate.of(2026, 11, 17), LocalDate.of(2026, 11, 18));
     }
 
     /**
@@ -121,6 +143,22 @@ class DailyCloseSchedulerTest {
         Thread.sleep(500);
 
         assertEquals(List.of(LocalDate.of(2026, 11, 17)), requestedTo, "one run, not a loop at the same instant");
+    }
+
+    /**
+     * 위 정해진 시각 시험이 드물게 실패하던 경우(2026-11-30, open-items)를 시계를 고정해 그대로 만든다. 실행이 15:59:59.999 에 돌면
+     * {@code lastSuccess} 로 구한 다음 실행은 같은 날 16:00 이 된다. 고친 단언({@link #assertNextRunIs})은 그래도 다음 거래일을 본다.
+     */
+    @Test
+    void theNextRunCheckHoldsWhenTheTimerFiresOneMillisecondEarly() throws Exception {
+        schedulerAt("2026-11-17T15:59:59.999", false).start();
+
+        awaitRequests(1);
+        awaitSuccess();
+
+        assertEquals(LocalDate.of(2026, 11, 17), LocalDate.ofInstant(job.nextRunAfter(job.lastSuccess()), KST),
+                "reproduces the old flaky check: lastSuccess just before 16:00 gives the same day");
+        assertNextRunIs(job, LocalDate.of(2026, 11, 17), LocalDate.of(2026, 11, 18));
     }
 
     /**
