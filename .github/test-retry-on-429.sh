@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# .github/gradle-retry.sh 시험. 가짜 gradlew 로 429 만 다시 시도하고, 시험 실패·다른 실패는 다시 시도하지 않는지 본다.
+# .github/retry-on-429.sh 시험. 가짜 명령으로 429 만 다시 시도하고, 시험 실패·다른 실패는 다시 시도하지 않는지 본다.
 # 네트워크·Gradle 을 쓰지 않는다. 출력은 합성값이다.
 #
-#   bash .github/test-gradle-retry.sh
+#   bash .github/test-retry-on-429.sh
 set -euo pipefail
 
 cd "$(dirname "$0")"
-RETRY="$(pwd)/gradle-retry.sh"
+RETRY="$(pwd)/retry-on-429.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-# 가짜 gradlew: 부를 때마다 $tmp/calls 에 한 줄 더하고, $tmp/script 의 n번째 줄(결과)대로 행동한다
+# 가짜 명령: 부를 때마다 $tmp/calls 에 한 줄 더하고, $tmp/script 의 n번째 줄(결과)대로 행동한다
 cat > "$tmp/gradlew" <<'EOF'
 #!/usr/bin/env bash
 dir="$(dirname "$0")"
@@ -32,7 +32,7 @@ check() {   # check <이름> <기대 종료 코드> <기대 호출 수> <결과.
     : > "$tmp/calls"
     printf '%s\n' "$@" > "$tmp/script"
     set +e
-    GRADLEW="$tmp/gradlew" MAX_ATTEMPTS=3 RETRY_DELAY=0 bash "$RETRY" test >/dev/null 2>&1
+    MAX_ATTEMPTS=3 RETRY_DELAY=0 bash "$RETRY" "$tmp/gradlew" test >/dev/null 2>&1
     rc=$?
     set -e
     calls="$(wc -l < "$tmp/calls" | tr -d ' ')"
@@ -51,4 +51,8 @@ check "test failure is not retried"   1 1 testfail ok
 check "429 with a failed test"        1 1 429+test ok
 check "other failure is not retried"  1 1 other ok
 
-echo "OK: gradle-retry.sh tests passed"
+set +e; bash "$RETRY" >/dev/null 2>&1; rc=$?; set -e
+[ "$rc" = 2 ] || { echo "FAIL: no command should exit 2, got $rc" >&2; exit 1; }
+echo "ok: no command is a usage error"
+
+echo "OK: retry-on-429.sh tests passed"
