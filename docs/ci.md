@@ -56,7 +56,8 @@
 - 처음 CI 의 Trivy 가 collector·risk 이미지에서 각각 43건(HIGH 34, CRITICAL 9)을 찾았다. OS(ubuntu) 계층은 0건이었고, 모두 app.jar 안의 Spring Boot 3.3.5 의존성(tomcat 10.1.31, jackson 2.17.2, spring 6.1, postgresql 42.7.4 등)에서 나왔다.
 - 사용자 결정에 따라 Boot 를 3.5.16(3.x 마지막 판)으로 올렸다. 그 판에도 남는 것은 루트 `build.gradle` 에서 고친 패치판으로 덮어썼다(tomcat 10.1.62, jackson 2.21.8, postgresql 42.7.14).
 - Boot 3.5 부터 OkHttp 버전을 관리하지 않아, 원래 쓰던 4.12.0 을 BOM 으로 적었다.
-- 그 뒤 남은 1건은 CVE-2026-47890(spring-webmvc CRITICAL, SSE 스트림, 우리는 SSE 를 쓰지 않음)이다. 고친 판이 Spring Framework 7(Boot 4)에만 있어 `.trivyignore` 에 만료일 2027-01-31 로 두었다. Boot 4 로 옮길 때 지운다.
+- 그 뒤에도 spring-webmvc CRITICAL 2건이 남았다. CVE-2026-47884(XsltView)와 CVE-2026-47890(SSE 스트림)이고, 우리는 둘 다 쓰지 않는다. 고친 판이 Spring Framework 7(Boot 4)에만 있어 `.trivyignore` 에 만료일 2027-01-31 로 두었다. Boot 4 로 옮길 때 지운다.
+  - 처음에는 47884 만 예외로 넣어서 47890 이 남았고, 47890 만 넣었더니 47884 가 다시 나왔다(두 실행 모두 1건). 그래서 남은 것은 이 두 건뿐이다. 예외를 넣기 전에 예외 없이 돌린 전체 목록(`--format json`)에서 ID 를 모두 확인한다.
 - 같은 날 gradle 잡이 Maven Central 의 429(요청 제한)로 두 번 실패했다. 의존성을 못 받은 경우에만 다시 시도하도록 `.github/gradle-retry.sh` 로 부른다. 시험이 실패한 경우에는 다시 시도하지 않는다. setup-gradle 캐시는 main 에서만 저장되므로, 병합 뒤에는 PR 실행이 캐시를 읽어 내려받는 양이 줄어든다.
 
 ## gitleaks 가 찾았을 때

@@ -6,7 +6,10 @@
 # # 사유: 베이스 이미지 패치 대기, 2026-12-31 에 다시 본다
 # CVE-0000-00000 exp:2026-12-31
 
-# spring-webmvc CRITICAL, 뷰로 그리는 Server-Sent Events(SSE) 스트림이 깨지는 문제. 고친 판은 Spring Framework 7.0.9(Boot 4)뿐이고
-# Boot 3.x 가 쓰는 Framework 6.2.19 에는 없다. 두 앱은 SSE 를 쓰지 않고(JSON REST 와 actuator 만, 코드에 SseEmitter 등 없음
-# 2026-12-03 확인) 127.0.0.1·클러스터 안에서만 열린다. Boot 4 로 옮길 때 지운다. 2027-01-31 에 다시 본다(사용자 결정 2026-12-03).
+# 아래 두 건은 spring-webmvc CRITICAL 이고 고친 판은 Spring Framework 7.0.9(Boot 4)뿐이다. Boot 3.x 가 쓰는 Framework 6.2.19 에는 없다.
+# 두 앱은 JSON REST 와 actuator 만 쓰고 127.0.0.1·클러스터 안에서만 열린다. Boot 4 로 옮길 때 지운다.
+# 2027-01-31 에 다시 본다(사용자 결정 2026-12-03).
+# XsltView 경로 제한 부족으로 원격 코드 실행. 우리 코드는 XSLT 뷰를 쓰지 않는다(코드에 Xslt 없음, 2026-12-03 확인)
+CVE-2026-47884 exp:2027-01-31
+# 뷰로 그리는 Server-Sent Events(SSE) 스트림이 깨짐. 우리 코드는 SSE 를 쓰지 않는다(SseEmitter 등 없음, 2026-12-03 확인)
 CVE-2026-47890 exp:2027-01-31
