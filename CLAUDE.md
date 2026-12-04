@@ -17,7 +17,7 @@ KIS(한국투자증권) Open API로 **코스피200 선물·옵션 시세를 수�
    - 시뮬레이터는 키가 필요 없다. 시뮬레이터를 쓸 때 실제 키를 넣지 않는다.
 3. **실제 시세 캡처를 저장소와 공개 게시물에 넣지 않는다.** KIS에서 실제로 받은 메시지·화면 캡처·덤프를 커밋, 테스트 리소스, 문서 예시, 이슈·PR 첨부, 블로그·영상으로 올리지 않는다. 테스트와 문서의 데이터는 `simulator` 가 만든 값이나 손으로 만든 합성값만 쓰고, 합성이라고 표시한다.
    - **Claude 프롬프트에 넣는 것은 허용한다.** API 로 받은 시세는 공개 데이터라는 사용자 결정(2026-11-19). 이 규칙이 막는 것은 저장소와 공개 게시물이다(KIS 제휴 안내: 개인 본인 매매용만 허용, 재배포 불가. `margin-watch-plan/sections/04_boundaries.md`). 키·계좌번호는 프롬프트에도 넣지 않는다.
-4. **커밋 전에 테스트가 통과해야 한다.** `./gradlew test` 가 통과한 상태에서만 커밋하고(`ops-agent/` 를 바꾼 커밋은 `./ops-agent/check.sh` 도 통과해야 한다, 2026-12-02 추가), 실패하는 테스트를 건너뛰거나 지워서 통과시키지 않는다. 동작을 바꾸면 그 동작을 확인하는 테스트를 같은 커밋에 넣는다.
+4. **커밋 전에 테스트가 통과해야 한다.** `./gradlew test` 가 통과한 상태에서만 커밋하고(`ops-agent/` 를 바꾼 커밋은 `./ops-agent/check.sh` 도 통과해야 한다, 2026-12-02 추가), 실패하는 테스트를 건너뛰거나 지워서 통과시키지 않는다. 동작을 바꾸면 그 동작을 확인하는 테스트를 같은 커밋에 넣는다. main 병합은 CI(`ci`, `.github/workflows/ci.yml`)가 녹색이어야 한다(2026-12-03 추가, [docs/ci.md](docs/ci.md)).
 5. **PR마다 AI 활용 내용을 기록한다.** PR 본문의 'AI 활용' 칸에 맡긴 것 / 직접 바꾼 것 / 검증한 방법을 적는다(`.github/pull_request_template.md`). Claude가 PR을 만들 때는 이 칸을 채우고, 사람이 확인한다.
 
 ## 함께 지키는 것
@@ -63,6 +63,8 @@ docker compose --profile app up -d --build                     # DB + collector 
 ./deploy/helm/check.sh                                         # Helm 차트 검사(helm lint·template, collector replicas 1·Recreate 확인)
 ./ops-agent/check.sh                                           # ops-agent 시험(uv, 클러스터 없이 합성값). ops-agent 를 바꾸면 커밋 전 필수
 ```
+
+- CI(`ci`)는 PR·main 푸시마다 위 검사를 리눅스에서 그대로 부르고(`./gradlew test`, `deploy/monitoring/check*.sh`(helm/check.sh 포함), `ops-agent/check.sh`, ps1 문법, `.github/check-workflows.sh`) gitleaks·Trivy 를 더한다. 잡과 버전은 [docs/ci.md](docs/ci.md).
 
 - 선물만 다룬다. 옵션은 v0.1 범위에서 뺐다(README 로드맵).
 - 모듈별 규칙은 각 폴더의 `CLAUDE.md` 에 있다(`collector/`, `db/`, `risk/`, `simulator/`). 그 폴더 파일을 다루기 전에 읽는다.

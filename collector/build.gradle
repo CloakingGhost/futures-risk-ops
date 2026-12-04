@@ -20,7 +20,8 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-jdbc'
     implementation 'org.flywaydb:flyway-core'
     implementation 'org.flywaydb:flyway-database-postgresql'
-    // 웹소켓·REST 클라이언트(버전은 Spring Boot 가 관리)
+    // 웹소켓·REST 클라이언트. Boot 3.5 부터 OkHttp 버전을 관리하지 않아 Boot 3.3.5 가 고르던 4.12.0 을 그대로 적는다(mockwebserver 도 같은 판)
+    implementation platform('com.squareup.okhttp3:okhttp-bom:4.12.0')
     implementation 'com.squareup.okhttp3:okhttp'
     implementation 'com.fasterxml.jackson.core:jackson-databind'
     // 세션 캘린더(config/session-calendar.yaml) 읽기

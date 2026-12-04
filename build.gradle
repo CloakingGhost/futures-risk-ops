@@ -2,10 +2,15 @@ allprojects {
     group = 'com.futuresriskops'
     version = '0.1.0-SNAPSHOT'
 
-    // Spring Boot 3.3.5 가 고르는 Testcontainers 1.19.8 은 Docker API 1.32 로 붙어, Docker Engine 29 이후에서는
-    // 'client version 1.32 is too old' 로 실패한다. 그러면 DB 테스트가 @Testcontainers(disabledWithoutDocker) 때문에
-    // 실패 없이 건너뛰어진다. API 버전을 맞춰 붙는 1.21.4 로 올린다(2026-10-30, Docker 29.9 에서 확인).
-    ext['testcontainers.version'] = '1.21.4'
+    // Testcontainers 는 1.21.4 이상이어야 한다. 1.19.8(Boot 3.3.5 기본)은 Docker API 1.32 로 붙어 Docker Engine 29 이후에서
+    // 'client version 1.32 is too old' 로 실패하고, DB 테스트가 @Testcontainers(disabledWithoutDocker) 때문에 조용히 건너뛰어진다
+    // (2026-10-30, Docker 29.9 에서 확인). Boot 3.5.16 이 관리하는 값이 1.21.4 라 따로 덮어쓰지 않는다.
+
+    // Boot 3.5.16(3.x 마지막 판)이 고르는 판에 알려진 HIGH·CRITICAL 이 있어 고친 패치판으로 덮어쓴다(2026-12-03, CI Trivy).
+    // 같은 줄(minor)의 패치판만, 릴리스 2주 이상 지난 것만 쓴다. Boot 를 올릴 때 이 줄들이 아직 필요한지 다시 본다(docs/ci.md).
+    ext['tomcat.version'] = '10.1.62'       // Boot 3.5.16 기본 10.1.55
+    ext['jackson-bom.version'] = '2.21.8'   // Boot 3.5.16 기본 2.21.4
+    ext['postgresql.version'] = '42.7.14'   // Boot 3.5.16 기본 42.7.11
 
     repositories {
         mavenCentral()
