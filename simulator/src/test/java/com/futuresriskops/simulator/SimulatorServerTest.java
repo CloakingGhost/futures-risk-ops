@@ -266,6 +266,32 @@ class SimulatorServerTest {
                 "acc_volume should jump over the trades made while unsubscribed");
     }
 
+    /**
+     * 종목의 첫 구독자는 피드의 첫 체결부터 받는다(누적거래량 = 수량). 예전에는 피드를 먼저 시작하고 구독자를 나중에 붙여서,
+     * 바쁜 기계(CI 러너)에서 첫 체결이 아무에게도 가지 않고 사라질 수 있었다(collector IngestThroughputTest 가 2026-12-04
+     * 'gap in acc_volume before 15' 로 실패). 종목마다 새 피드가 생기므로 여러 종목으로 여러 번 확인한다.
+     */
+    @Test
+    void theFirstSubscriberOfASymbolGetsTheFeedsFirstTrade() throws Exception {
+        SimulatorServer s = server();
+        TestClient c = connect(s);
+        int symbols = 30;
+        for (int i = 0; i < symbols; i++) {
+            c.subscribe(String.format("101X%02d", i));
+        }
+        Map<String, Msg> firstTrade = new java.util.HashMap<>();
+        for (int i = 0; i < 10_000 && firstTrade.size() < symbols; i++) {
+            Msg m = c.next(3000);
+            assertNotNull(m, "trades stopped before every symbol had one");
+            if (isTrade(m.text)) {
+                firstTrade.putIfAbsent(H0IFCNT0.parseFrame(m.text).get(Field.FUTS_SHRN_ISCD), m);
+            }
+        }
+        assertEquals(symbols, firstTrade.size());
+        firstTrade.forEach((symbol, m) -> assertEquals(qty(m), accVolume(m),
+                symbol + ": the first trade delivered must be the feed's first trade (acc_volume == qty)"));
+    }
+
     @Test
     void resendOnSubscribeRepeatsRecentTradesTheOtherClientAlreadyHad() throws Exception {
         SimulatorServer s = server("--resend.on-subscribe=3");
