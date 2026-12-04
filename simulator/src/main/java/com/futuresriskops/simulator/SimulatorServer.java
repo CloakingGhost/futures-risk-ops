@@ -24,6 +24,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -176,7 +177,10 @@ public final class SimulatorServer implements WebSocketServer.Listener, AutoClos
         // 응답을 먼저 보낸 뒤 피드에 붙인다: 응답보다 체결이 먼저 가지 않게
         conn.sendText(KisFrames.ok(trId, symbol, KisFrames.MSG_SUBSCRIBE_OK));
         if (s.subscriptions().add(key)) {
-            feeds.computeIfAbsent(symbol, this::startFeed).attach(new Subscriber(s, trId));
+            // 구독자를 먼저 붙이고 피드를 시작한다. 거꾸로 하면 첫 체결이 아무에게도 가지 않을 수 있다(2026-12-04 CI)
+            SymbolFeed feed = feeds.computeIfAbsent(symbol, SymbolFeed::new);
+            feed.attach(new Subscriber(s, trId));
+            feed.startOnce();
             LOG.log(System.Logger.Level.INFO, "subscribed {0} to {1}", conn.remote(), key);
         }
     }
@@ -192,12 +196,6 @@ public final class SimulatorServer implements WebSocketServer.Listener, AutoClos
     }
 
     // ------------------------------------------------------------------ 종목별 피드
-
-    private SymbolFeed startFeed(String symbol) {
-        SymbolFeed feed = new SymbolFeed(symbol);
-        feed.scheduleNext(System.nanoTime());
-        return feed;
-    }
 
     /** 연결 하나가 한 종목을 어떤 TR 로 받는지. */
     private record Subscriber(ClientSession session, String trId) {
@@ -221,12 +219,20 @@ public final class SimulatorServer implements WebSocketServer.Listener, AutoClos
         private final ArrayDeque<H0IFCNT0.Record> recent = new ArrayDeque<>();
         private final Random rng;
         private volatile boolean stopped;
+        private final AtomicBoolean started = new AtomicBoolean();
 
         SymbolFeed(String symbol) {
             this.symbol = symbol;
             this.model = sources.create(symbol);
             long seed = cfg.price().seed().isPresent() ? cfg.price().seed().getAsLong() ^ ~symbol.hashCode() : System.nanoTime();
             this.rng = new Random(seed);
+        }
+
+        /** 첫 구독자를 붙인 뒤 한 번만 시작한다. 그 뒤로는 구독자가 없어도 계속 체결을 만든다(누적거래량에 빈틈이 보이게). */
+        void startOnce() {
+            if (started.compareAndSet(false, true)) {
+                scheduleNext(System.nanoTime());
+            }
         }
 
         /** 이상적인 다음 체결 시각을 기준으로 예약해서 평균 속도가 밀리지 않게 한다. */
