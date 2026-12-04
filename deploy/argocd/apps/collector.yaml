@@ -1,0 +1,26 @@
+# Argo CD Application: collector (U3 PR-C). KIS 시세 수집. 자동 동기화 없음(수동만).
+# 검사: deploy/argocd/check.sh. 적용: deploy/argocd/apply-apps.sh. finalizer 를 두지 않는다(Application 을 지워도 자원은 남는다).
+# 다시 뜨면 KIS 접속과 접근 토큰을 새로 받으므로 창 안에서 사람이 누른다(deploy/argocd/sync.sh collector).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: collector
+  namespace: argocd
+spec:
+  project: margin-watch
+  source:
+    repoURL: https://github.com/CloakingGhost/futures-risk-ops.git
+    targetRevision: main
+    path: deploy/helm/collector
+    helm:
+      releaseName: collector
+      valueFiles:
+        - ../../argocd/values/collector.yaml
+        - ../../gitops/values/collector.yaml
+      fileParameters:
+        - name: sessionCalendar
+          path: ../../../config/session-calendar.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: margin-watch
+  syncPolicy: {}

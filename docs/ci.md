@@ -7,7 +7,7 @@
 | 잡 | 하는 일 | 필요한 것 |
 |---|---|---|
 | `gradle` | `./gradlew test`. 실패하면 시험 보고서를 아티팩트로 7일 보관(합성 데이터만) | JDK 17(temurin), Docker(Testcontainers) |
-| `charts` | `deploy/monitoring/check.sh`(끝에 `deploy/helm/check.sh` 포함), `check-dashboards.sh`, `check-logging.sh`, `deploy/gitops/check.sh`와 그 시험(GHCR 태그 값) | helm 4.3.2, helm 저장소 grafana·prometheus-community, Docker(promtool·Loki·Alloy 이미지), python3 |
+| `charts` | `deploy/monitoring/check.sh`(끝에 `deploy/helm/check.sh` 포함), `check-dashboards.sh`, `check-logging.sh`, `deploy/gitops/check.sh`·`deploy/argocd/check.sh`와 그 시험(GHCR 태그 값, Argo CD 파일) | helm 4.3.2, helm 저장소 grafana·prometheus-community, Docker(promtool·Loki·Alloy 이미지), python3 |
 | `ops-agent` | `ops-agent/check.sh`(`uv run --frozen pytest`) | uv 0.8.5, Python 3.13 |
 | `scripts` | `.github/check-workflows.sh`와 그 시험, `.github/retry-on-429.sh` 시험, `.github/release/` 스크립트 시험, `deploy/backup/*.ps1` 문법(파서로 읽기만, 실행하지 않음) | bash, pwsh(러너에 있음) |
 | `secrets` | gitleaks. PR 은 그 PR 의 커밋(`base..head`)만, main 푸시·수동 실행은 전체 이력. 찾은 값은 `--redact` 로 가린다 | Docker |
@@ -25,7 +25,7 @@
 |---|---|---|
 | `changes` | `.github/release/changed-apps.sh <before> <after>` 로 다시 만들 앱을 고른다. 수동 실행·첫 푸시는 둘 다 | 읽기 |
 | `image` | 앱마다 빌드(ci 와 같은 미러·429 재시도) → Trivy(ci 와 같은 기준, 실패하면 올리지 않음) → `ghcr.io/cloakingghost/futures-risk-ops-<앱>:<커밋 SHA 40자>` 푸시. 라벨 `org.opencontainers.image.source` 로 패키지를 저장소에 잇는다 | `packages: write` |
-| `tag-pr` | 브랜치 `chore/image-tag-<짧은 SHA>` 에서 `deploy/gitops/values/<앱>.yaml` 의 `tag` 한 줄만 바꾸고(`.github/release/set-image-tag.sh`) `deploy/gitops/check.sh --released` 를 통과하면 PR 을 연다. 이어서 `gh workflow run ci.yml --ref <브랜치>` | `contents`·`pull-requests`·`actions: write` |
+| `tag-pr` | 브랜치 `chore/image-tag-<짧은 SHA>` 에서 `deploy/gitops/values/<앱>.yaml` 의 `tag` 한 줄만 바꾸고(`.github/release/set-image-tag.sh`) `deploy/gitops/check.sh --released` 를 통과하면 PR 을 연다 | `contents`·`pull-requests: write` |
 
 앱 고르는 기준(jar 에 들어가는 것):
 
@@ -37,7 +37,8 @@
 | 그 밖(`docs/`, `.md`, `deploy/`, `.github/`) | 없음 |
 
 - **무한 반복 없음**: 태그 PR 의 병합은 `deploy/gitops/values/` 만 바꾸므로 `paths-ignore` 에 걸려 release 가 돌지 않는다. 문서만 바꾼 병합도 마찬가지다.
-- **태그 PR 의 ci**: `GITHUB_TOKEN` 으로 만든 PR·푸시는 다른 워크플로를 깨우지 않는다. 예외인 `workflow_dispatch` 로 `ci` 를 불러 필수 검사를 채운다. `ci` 가 안 보이면 PR 을 닫았다 다시 연다(사람이 한 일이라 돈다).
+- **태그 PR 의 ci**: 봇(`github-actions`)이 연 PR 의 `pull_request` 실행은 **승인 대기(`action_required`)** 로 만들어진다. PR 화면에서 **Approve and run workflows** 를 누르면 돌고, 그 결과가 필수 검사 `ci` 를 채운다. 버튼이 없으면 PR 을 닫았다 다시 연다(사람이 한 일이라 돈다).
+  - 2026-12-04 확인(태그 PR #31): 처음에는 `gh workflow run ci.yml --ref <브랜치>` 로 `ci` 를 불렀다. 그 실행은 같은 커밋에서 모두 성공하고 check run 도 붙었지만, PR 에 연결되지 않아 검사 목록이 비고 병합이 `BLOCKED` 였다. 그래서 dispatch 를 뺐다(러너 시간만 쓴다). 계획서의 미확인 항목 'dispatch 로 돈 ci 가 필수 검사를 채우는지'의 답은 '아니다'.
 - **태그**: 커밋 SHA 40자만. `latest`·짧은 SHA 는 `set-image-tag.sh`·`deploy/gitops/check.sh` 가 거절한다. 값 파일의 처음 태그(0 40개)는 '아직 올린 이미지 없음'이다.
 - **차트 기본값은 그대로**: `deploy/helm/<앱>/values.yaml` 의 `local`·`Never` 는 PC 개발용(`k3d image import`)이다. Argo CD 만 `deploy/gitops/values/` 를 더한다(PR-C).
 - 겹친 병합은 차례로 돈다(`concurrency: release`). 더 새로운 태그 PR 이 있으면 옛 것은 닫는다.
@@ -45,6 +46,12 @@
 사용자 설정(한 번):
 1. Settings → Actions → General → Workflow permissions → **Allow GitHub Actions to create and approve pull requests**. PR 생성에 필요하다(자동 승인에는 쓰지 않는다, main 은 사람이 병합).
 2. 첫 release 뒤 GitHub 프로필 → Packages → `futures-risk-ops-collector`·`futures-risk-ops-risk` → Package settings → **Change visibility → Public**. 처음 올린 패키지는 비공개이고, 공개로 바꾸면 되돌릴 수 없다(사용자 동의 2026-12-03). 이미지에는 jar 만 있고 키·시세는 없다. 공개 전에는 클러스터를 GHCR 이미지로 바꾸지 않는다(받기 실패로 collector 가 내려간 채 남는다).
+
+### 첫 release 결과 (2026-12-04, U3 S5·S6)
+- PR #30 병합(1741218): 앱 코드가 바뀌지 않아 `changes` 만 돌았다(이미지 없음). 첫 이미지는 수동 실행(`gh workflow run release.yml --ref main`)으로 만들었다. 두 앱 빌드·Trivy·푸시·태그 PR 까지 약 2분 반.
+- 사용자가 두 패키지를 Public 으로 바꾼 뒤 `docker logout ghcr.io` 상태에서 manifest 조회(두 앱)와 `docker pull`(risk, 138MB)이 됐다. 라벨 `revision` 이 커밋과 같고 `source` 가 이 저장소다.
+- 태그 PR #31: 바뀐 것은 값 파일 두 줄. `ci` 는 위 'Approve and run' 뒤에 돌았다. 처음 실행에서 `IngestThroughputTest` 가 실패했는데, 원인은 시뮬레이터가 첫 구독자를 붙이기 전에 첫 체결을 보내던 경쟁 조건이었다(PR #32 에서 고침, 재현 시험 추가). 다시 돌려 녹색.
+- 반복 없음: #31 병합(4ccfdf5)에서는 release 가 아예 돌지 않았다(`paths-ignore`). #32 병합(1769aeb, 시뮬레이터만)에서는 `changes` 만 돌고 이미지·태그 PR 을 건너뛰었다.
 
 ## 고정한 버전
 

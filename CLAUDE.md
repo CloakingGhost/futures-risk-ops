@@ -48,7 +48,7 @@ KIS(한국투자증권) Open API로 **코스피200 선물·옵션 시세를 수�
 | `collector` | 있음 | 시작할 때 Flyway 적용, KIS 종목 마스터를 받아 instrument Upsert(시작 + 매일 07:30), 근월물 자동 선택과 만기 롤오버(만기 전날부터 두 월물 겹침 구독), 세션별 TR 전환(주간 H0IFCNT0·H0IFASP0, 야간 H0MFCNT0), 웹소켓 수신·PINGPONG, 재접속 상태 머신(지수 백오프 + 지터, 재구독), 파싱, 세션 캘린더로 거래일·세션 계산, 누락·수신 공백 감지, 장 시간에만 접속(KIS 프로필), tick_trade·tick_quote 배치 적재(체결 중복은 ON CONFLICT DO NOTHING), 거래일 주간장 마감 뒤 KIS 일봉(FHKIF03020100)을 daily_bar 에 upsert(최근 N영업일, [docs/kis-daily-bar.md](docs/kis-daily-bar.md)), 지표 11종(`/actuator/prometheus`, 127.0.0.1:8081) |
 | `risk` | 있음 | collector 가 쌓은 tick_trade 를 읽기만 한다(Flyway 끔). 단일 선물 가상 포지션의 손익·위탁/유지증거금·마진콜·마진콜 가격, 베이시스(KIS 체결 메시지 값), 거래일별 미결제약정. REST API 3개와 health, OpenAPI(127.0.0.1:8082, [docs/risk-api.md](docs/risk-api.md)) |
 
-| `deploy` | 있음 | 로컬 쿠버네티스(k3d)와 Helm 차트. `deploy/k3d`(cluster.yaml, up.sh, down.sh, `create-secrets.sh`: `.env` 에서 Secret 둘 만들기, `test-create-secrets.sh`), `deploy/helm/collector`(replicas 1 고정·Recreate·HPA 없음)·`risk`·`postgres`(StatefulSet+PVC, 계정은 Secret 이름만)·`pg-backup`(매일 06:30 pg_dump CronJob+PVC), `deploy/backup`(PC 로 꺼내기·예약 작업 등록·복원 연습 스크립트), `deploy/helm/check.sh`(차트 검사, create-secrets 테스트 포함). 클러스터에 앱을 올리는 순서는 [docs/deploy-k3d.md](docs/deploy-k3d.md). 왜 k3d 인지는 [docs/adr/0001-local-cluster.md](docs/adr/0001-local-cluster.md) |
+| `deploy` | 있음 | 로컬 쿠버네티스(k3d)와 Helm 차트. `deploy/k3d`(cluster.yaml, up.sh, down.sh, `create-secrets.sh`: `.env` 에서 Secret 둘 만들기, `test-create-secrets.sh`), `deploy/helm/collector`(replicas 1 고정·Recreate·HPA 없음)·`risk`·`postgres`(StatefulSet+PVC, 계정은 Secret 이름만)·`pg-backup`(매일 06:30 pg_dump CronJob+PVC), `deploy/backup`(PC 로 꺼내기·예약 작업 등록·복원 연습 스크립트), `deploy/helm/check.sh`(차트 검사, create-secrets 테스트 포함). 클러스터에 앱을 올리는 순서는 [docs/deploy-k3d.md](docs/deploy-k3d.md). U3 부터 `deploy/argocd`(Argo CD core, AppProject 동기화 창, Application 7개, collector 만 수동 동기화)가 main 을 클러스터에 반영한다. helm 으로 직접 upgrade 하지 않는다([docs/deploy-argocd.md](docs/deploy-argocd.md)). 왜 k3d 인지는 [docs/adr/0001-local-cluster.md](docs/adr/0001-local-cluster.md) |
 | `ops-agent` | 있음 | Claude 가 운영 상태를 **읽기만** 하는 MCP 서버(Python 3.13, uv, Gradle 밖). `mw-prometheus`(질문 6개 고정, 자유 PromQL 없음), `mw-loki`(앱·레벨·포함 문자열·기간만, 최대 200줄, 로그 본문은 데이터로만 취급). `mw-k8s`(margin-watch 의 get·describe·logs·events 만, 쓰기·Secret·다른 네임스페이스 없음). 서버 목록은 루트 `.mcp.json`. kubectl 은 `ops_agent/kube.py` 한 곳에서 전용 읽기 계정을 흉내내어(`--as`) 부른다. 권한은 `deploy/helm/ops-agent-rbac`. 쓰기·Secret·주문 성격의 도구를 만들지 않는다. [ops-agent/README.md](ops-agent/README.md) |
 
 ```
@@ -61,6 +61,7 @@ KIS(한국투자증권) Open API로 **코스피200 선물·옵션 시세를 수�
 docker compose --profile app up -d --build                     # DB + collector + risk 컨테이너, KIS 실전 시세 (docs/dev-setup.md)
 ./deploy/k3d/up.sh [--import]                                  # PC 안 k3d 클러스터 만들기, --import 로 collector·risk 이미지 넣기 (down.sh 로 지움)
 ./deploy/helm/check.sh                                         # Helm 차트 검사(helm lint·template, collector replicas 1·Recreate 확인)
+./deploy/argocd/check.sh                                       # Argo CD 파일 검사(창·Application 7개·collector 수동). 클러스터 작업은 docs/deploy-argocd.md
 ./ops-agent/check.sh                                           # ops-agent 시험(uv, 클러스터 없이 합성값). ops-agent 를 바꾸면 커밋 전 필수
 ```
 

@@ -2,9 +2,10 @@
 # 설명은 docs/ci.md 'release'. 배포 승인은 사람이 태그 PR 을 병합하는 것이다(main 은 PR 필수, 직접 커밋하지 않는다).
 #
 # 흐름: changes(바뀐 앱 고르기) → image(앱마다 빌드 → Trivy → ghcr.io/cloakingghost/futures-risk-ops-<앱>:<커밋 SHA>)
-#       → tag-pr(deploy/gitops/values/<앱>.yaml 의 tag 한 줄만 바꾼 PR, 그 PR 에서 ci 를 dispatch 로 부른다)
+#       → tag-pr(deploy/gitops/values/<앱>.yaml 의 tag 한 줄만 바꾼 PR)
 # 무한 반복 없음: 태그 PR 의 병합은 deploy/gitops/values/ 만 바꾸므로 paths-ignore 에 걸려 이 워크플로가 돌지 않는다.
-# GITHUB_TOKEN 으로 만든 PR·푸시는 다른 워크플로를 깨우지 않으므로 ci 는 workflow_dispatch 로 부른다(예외로 허용된다).
+# 봇이 연 PR 의 ci(pull_request)는 사람이 'Approve and run workflows' 를 눌러야 돈다. 그 실행만 필수 검사 'ci' 로 인정된다.
+# workflow_dispatch 로 부른 ci 는 PR 에 연결되지 않아 필수 검사를 채우지 못했다(2026-12-04 PR #31 에서 확인, docs/ci.md).
 # 지키는 것은 ci.yml 과 같다: 액션·이미지 고정, 비밀은 GITHUB_TOKEN 만, 기본 읽기 권한(쓰기는 필요한 잡에만), latest 태그 없음.
 name: release
 
@@ -103,7 +104,6 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
@@ -140,7 +140,7 @@ jobs:
 
           ## 테스트
 
-          - [ ] \`ci\` 녹색(이 PR 에서 dispatch 로 돈다)
+          - [ ] PR 화면에서 **Approve and run workflows** 를 눌러 \`ci\` 를 돌리고 녹색 확인(봇이 연 PR 이라 승인해야 돈다)
 
           ## AI 활용 (필수)
 
@@ -157,6 +157,4 @@ jobs:
           EOF
           )"
           gh pr create --base main --head "$branch" --title "chore(gitops): image tag $short ($list)" --body "$body"
-          # GITHUB_TOKEN 으로 연 PR 에서는 ci 가 저절로 돌지 않는다. dispatch 는 예외라 여기서 부른다(필수 검사 'ci' 를 채운다)
-          gh workflow run ci.yml --ref "$branch"
-          echo "opened tag PR on $branch and dispatched ci" >> "$GITHUB_STEP_SUMMARY"
+          echo "opened tag PR on $branch (approve its ci run on the PR page)" >> "$GITHUB_STEP_SUMMARY"
