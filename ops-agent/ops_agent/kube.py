@@ -28,6 +28,12 @@ PROMETHEUS_QUERY_RANGE = (
     "/api/v1/namespaces/monitoring/services/kube-prometheus-stack-prometheus:9090/proxy/api/v1/query_range"
 )
 LOKI_QUERY_RANGE = "/api/v1/namespaces/monitoring/services/loki:3100/proxy/loki/api/v1/query_range"
+# 응답기(responder/poll.py)만 쓰는 Alertmanager 알람 목록. 쿼리까지 고정된 이 문자열 하나만 통과한다.
+# MCP 도구는 이 경로를 만들지 않는다(tests/test_responder_boundary.py 가 확인한다).
+ALERTMANAGER_ALERTS = (
+    "/api/v1/namespaces/monitoring/services/kube-prometheus-stack-alertmanager:9093/proxy"
+    "/api/v2/alerts?active=true&silenced=false&inhibited=false"
+)
 
 NAMESPACE = "margin-watch"
 # get·describe 로 볼 수 있는 자원. secrets·configmaps 는 없다
@@ -94,6 +100,7 @@ def _check(args: Sequence[str]) -> None:
     """허용한 모양만 통과한다.
 
     get --raw <query_range 경로>
+    get --raw <ALERTMANAGER_ALERTS 그대로>
     get <자원|events> [이름] -n margin-watch -o json
     describe <자원> <이름> -n margin-watch
     logs <파드> -n margin-watch --tail=N --since=Ns [-c 컨테이너] [--previous] [--timestamps]
@@ -102,7 +109,9 @@ def _check(args: Sequence[str]) -> None:
     verb = args[0]
     if len(args) > 1 and args[1] == "--raw":
         _require(verb == "get" and len(args) == 3, "--raw must be called as: get --raw <path>")
-        _require(args[2].split("?", 1)[0] in ALLOWED_RAW_PATHS, "--raw path is not allowed")
+        _require(
+            args[2] == ALERTMANAGER_ALERTS or args[2].split("?", 1)[0] in ALLOWED_RAW_PATHS, "--raw path is not allowed"
+        )
         return
     positionals, flags = _split(args[1:])
     _require(flags.get("-n") == NAMESPACE, f"only -n {NAMESPACE} is allowed")

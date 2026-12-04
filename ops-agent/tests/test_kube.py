@@ -118,6 +118,12 @@ def test_real_runner_uses_no_shell_and_closes_stdin(monkeypatch):
 
 
 def test_no_other_module_starts_processes():
+    # kubectl 은 kube.py, claude -p 는 응답기의 investigate.py 만 띄운다(investigate.py 는 kubectl 을 부르지 않는다:
+    # tests/test_responder_boundary.py). MCP 서버 모듈은 프로세스를 띄우지 않는다.
     forbidden = re.compile(r"\bsubprocess\b|\bos\.(system|popen|exec\w*|spawn\w*)\b|\bPopen\b|create_subprocess")
-    users = sorted(path.name for path in PACKAGE.rglob("*.py") if forbidden.search(path.read_text(encoding="utf-8")))
-    assert users == ["kube.py"]
+    users = sorted(
+        path.relative_to(PACKAGE).as_posix()
+        for path in PACKAGE.rglob("*.py")
+        if forbidden.search(path.read_text(encoding="utf-8"))
+    )
+    assert users == ["kube.py", "responder/investigate.py"]
