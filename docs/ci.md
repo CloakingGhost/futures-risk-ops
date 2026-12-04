@@ -1,4 +1,4 @@
-# CI (`.github/workflows/ci.yml`)
+# CI (`.github/workflows/ci.yml`)와 release (`.github/workflows/release.yml`)
 
 2026-12-03 추가(U3 PR-A). PR 과 main 푸시마다 저장소의 기존 검사를 리눅스 러너에서 그대로 부르고, 비밀값 검사(gitleaks)와 이미지 취약점 검사(Trivy)를 더한다. 검사 내용은 각 스크립트에 있고 워크플로는 부르기만 한다. 검사를 줄여서 통과시키지 않는다(절대 규칙 4).
 
@@ -7,15 +7,44 @@
 | 잡 | 하는 일 | 필요한 것 |
 |---|---|---|
 | `gradle` | `./gradlew test`. 실패하면 시험 보고서를 아티팩트로 7일 보관(합성 데이터만) | JDK 17(temurin), Docker(Testcontainers) |
-| `charts` | `deploy/monitoring/check.sh`(끝에 `deploy/helm/check.sh` 포함), `check-dashboards.sh`, `check-logging.sh` | helm 4.3.2, helm 저장소 grafana·prometheus-community, Docker(promtool·Loki·Alloy 이미지), python3 |
+| `charts` | `deploy/monitoring/check.sh`(끝에 `deploy/helm/check.sh` 포함), `check-dashboards.sh`, `check-logging.sh`, `deploy/gitops/check.sh`와 그 시험(GHCR 태그 값) | helm 4.3.2, helm 저장소 grafana·prometheus-community, Docker(promtool·Loki·Alloy 이미지), python3 |
 | `ops-agent` | `ops-agent/check.sh`(`uv run --frozen pytest`) | uv 0.8.5, Python 3.13 |
-| `scripts` | `.github/check-workflows.sh`와 그 시험, `.github/retry-on-429.sh` 시험, `deploy/backup/*.ps1` 문법(파서로 읽기만, 실행하지 않음) | bash, pwsh(러너에 있음) |
+| `scripts` | `.github/check-workflows.sh`와 그 시험, `.github/retry-on-429.sh` 시험, `.github/release/` 스크립트 시험, `deploy/backup/*.ps1` 문법(파서로 읽기만, 실행하지 않음) | bash, pwsh(러너에 있음) |
 | `secrets` | gitleaks. PR 은 그 PR 의 커밋(`base..head`)만, main 푸시·수동 실행은 전체 이력. 찾은 값은 `--redact` 로 가린다 | Docker |
 | `images` | collector·risk 이미지를 빌드만 하고(올리지 않음) Trivy 로 검사. 고칠 수 있는 HIGH·CRITICAL 이 있으면 실패 | Docker |
 | `ingest-repeat` | 수동 실행(`workflow_dispatch`)에서 `repeat-ingest` 를 1~10 으로 줄 때만. `IngestThroughputTest` 를 N번 돌려 실패 수를 요약에 적는다 | JDK 17 |
 | `ci` | 위 잡이 모두 성공했는지 모은다(`ingest-repeat` 는 건너뛰어도 된다). **필수 검사로 거는 것은 이 잡 하나** | |
 
 수동 실행: `gh workflow run ci.yml --ref <브랜치> -f repeat-ingest=10` (저장소 쓰기 권한이 있는 사람만).
+
+## release (`.github/workflows/release.yml`)
+
+2026-12-04 추가(U3 PR-B). main 에 코드가 들어가면 이미지를 GHCR 에 올리고, 배포 값의 태그를 바꾸는 PR 을 연다. **배포 승인은 사람이 그 태그 PR 을 병합하는 것이다.** main 은 PR 필수라 워크플로가 main 에 직접 커밋하지 않는다.
+
+| 잡 | 하는 일 | 권한 |
+|---|---|---|
+| `changes` | `.github/release/changed-apps.sh <before> <after>` 로 다시 만들 앱을 고른다. 수동 실행·첫 푸시는 둘 다 | 읽기 |
+| `image` | 앱마다 빌드(ci 와 같은 미러·429 재시도) → Trivy(ci 와 같은 기준, 실패하면 올리지 않음) → `ghcr.io/cloakingghost/futures-risk-ops-<앱>:<커밋 SHA 40자>` 푸시. 라벨 `org.opencontainers.image.source` 로 패키지를 저장소에 잇는다 | `packages: write` |
+| `tag-pr` | 브랜치 `chore/image-tag-<짧은 SHA>` 에서 `deploy/gitops/values/<앱>.yaml` 의 `tag` 한 줄만 바꾸고(`.github/release/set-image-tag.sh`) `deploy/gitops/check.sh --released` 를 통과하면 PR 을 연다. 이어서 `gh workflow run ci.yml --ref <브랜치>` | `contents`·`pull-requests`·`actions: write` |
+
+앱 고르는 기준(jar 에 들어가는 것):
+
+| 바뀐 경로 | 다시 만드는 앱 |
+|---|---|
+| `collector/`, `db/`(마이그레이션이 collector jar 에 들어간다), `config/`(세션 캘린더) | collector |
+| `risk/` | risk (`db` 는 risk 의 시험에만 쓰여 jar 에 없다) |
+| 루트 `build.gradle`, `settings.gradle`, `gradle/`, `gradlew` | 둘 다 |
+| 그 밖(`docs/`, `.md`, `deploy/`, `.github/`) | 없음 |
+
+- **무한 반복 없음**: 태그 PR 의 병합은 `deploy/gitops/values/` 만 바꾸므로 `paths-ignore` 에 걸려 release 가 돌지 않는다. 문서만 바꾼 병합도 마찬가지다.
+- **태그 PR 의 ci**: `GITHUB_TOKEN` 으로 만든 PR·푸시는 다른 워크플로를 깨우지 않는다. 예외인 `workflow_dispatch` 로 `ci` 를 불러 필수 검사를 채운다. `ci` 가 안 보이면 PR 을 닫았다 다시 연다(사람이 한 일이라 돈다).
+- **태그**: 커밋 SHA 40자만. `latest`·짧은 SHA 는 `set-image-tag.sh`·`deploy/gitops/check.sh` 가 거절한다. 값 파일의 처음 태그(0 40개)는 '아직 올린 이미지 없음'이다.
+- **차트 기본값은 그대로**: `deploy/helm/<앱>/values.yaml` 의 `local`·`Never` 는 PC 개발용(`k3d image import`)이다. Argo CD 만 `deploy/gitops/values/` 를 더한다(PR-C).
+- 겹친 병합은 차례로 돈다(`concurrency: release`). 더 새로운 태그 PR 이 있으면 옛 것은 닫는다.
+
+사용자 설정(한 번):
+1. Settings → Actions → General → Workflow permissions → **Allow GitHub Actions to create and approve pull requests**. PR 생성에 필요하다(자동 승인에는 쓰지 않는다, main 은 사람이 병합).
+2. 첫 release 뒤 GitHub 프로필 → Packages → `futures-risk-ops-collector`·`futures-risk-ops-risk` → Package settings → **Change visibility → Public**. 처음 올린 패키지는 비공개이고, 공개로 바꾸면 되돌릴 수 없다(사용자 동의 2026-12-03). 이미지에는 jar 만 있고 키·시세는 없다. 공개 전에는 클러스터를 GHCR 이미지로 바꾸지 않는다(받기 실패로 collector 가 내려간 채 남는다).
 
 ## 고정한 버전
 
@@ -45,7 +74,7 @@
 
 - 액션은 SHA 40자 + `# vX.Y.Z` 주석, `*_IMAGE` 는 다이제스트.
 - `secrets.*` 는 `GITHUB_TOKEN` 만. KIS 키·DB 계정·Slack 웹훅이 필요한 단계가 없다(시험은 Testcontainers·합성값, 절대 규칙 2). `pull_request_target` 을 쓰지 않는다.
-- 파일마다 맨 위 `permissions:`(기본 `contents: read`). 쓰기 권한은 필요한 잡에만 준다.
+- 파일마다 맨 위 `permissions:`(기본 `contents: read`). 쓰기 권한은 필요한 잡에만 준다(release 의 `image`·`tag-pr`).
 - `.trivyignore` 예외는 `ID exp:YYYY-MM-DD` 형식(만료일 필수).
 
 ## Trivy 예외 더하기

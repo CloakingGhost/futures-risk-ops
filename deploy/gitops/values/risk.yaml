@@ -1,0 +1,8 @@
+# Argo CD 가 risk 차트(deploy/helm/risk)에 더하는 값(U3). 차트 기본값(local, Never)은 PC 개발용으로 그대로 둔다.
+# tag 는 release 워크플로가 태그 PR 로만 바꾼다(.github/release/set-image-tag.sh). 손으로 바꾸지 않는다.
+# 처음 값(0 40개)은 아직 올린 이미지가 없다는 뜻이다. 첫 release 의 태그 PR 이 실제 SHA 로 바꾼다.
+# 검사: deploy/gitops/check.sh
+image:
+  repository: ghcr.io/cloakingghost/futures-risk-ops-risk
+  tag: "0000000000000000000000000000000000000000"
+  pullPolicy: IfNotPresent
