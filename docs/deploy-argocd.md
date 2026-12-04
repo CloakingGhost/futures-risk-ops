@@ -71,9 +71,15 @@
 - PC 가 꺼져 있으면 Argo CD 도 멈춘다. 켜진 뒤 창 안이면 그때 반영하고, 창 밖이면 다음 창까지 기다린다.
 - `sync.sh` 를 창 밖에서 쓰면 거절한다. `--try-in-window` 는 S10(장중 거절 확인) 시험용이다.
 
+## 확인한 것 (2026-12-04, [ops-log](ops-log/2026-12-04-u3-argocd.md))
+
+- 차트 밖 `fileParameters`(세션 캘린더)를 읽는다. ServiceMonitor 도 렌더링된다(Argo CD 가 클러스터 API 목록을 넘긴다).
+- 넘겨받을 때 파드가 다시 뜨지 않는다(추적은 주석).
+- 창에 막힌 수동 operation 은 컨트롤러가 남겨 둔다(phase Running). `sync.sh` 가 지운다.
+- 공개 GHCR 이미지를 자격 없이 받는다. collector 전환 공백 약 25초.
+- 클러스터의 창을 잠시 빼야 할 때(사용자 결정이 있을 때만): `--patch-file` 로 `{"spec":{"syncWindows":null}}` 를 적용하고, 끝나면 `kubectl apply -f deploy/argocd/project.yaml` 로 되살린다. PowerShell 의 `-p '{...}'` 는 따옴표가 깨진다.
+
 ## 확인하지 못한 것 (가정)
 
-- `fileParameters` 의 차트 밖 경로(`../../../config/session-calendar.yaml`)를 Argo CD repo-server 가 읽는지. 저장소 안이라 될 것으로 보지만 S8 의 collector 동기화 전에 Application 상태(`ComparisonError` 여부)로 확인한다. 안 되면 사용자에게 방법을 묻는다(차트 안 복사본은 원본이 둘이 되어 피한다).
-- Argo CD 가 대상 클러스터의 API 목록(`monitoring.coreos.com/v1`)을 helm 에 넘겨 ServiceMonitor 가 렌더링되는지(`diff.sh` 는 넘겨서 본다).
-- 창에 막힌 수동 operation 을 컨트롤러가 남겨 두는지(`sync.sh` 는 지운다), `timeZone: Asia/Seoul` 이 그대로 적용되는지(S10).
-- Argo CD 3.x 의 기본 추적(주석)으로 넘겨받을 때 파드가 다시 뜨지 않는지(5번에서 확인).
+- `timeZone: Asia/Seoul` 이 그대로 적용되는지. 12/4 18:37 의 거절은 한국 시간(야간 창)으로도 UTC(주간 창)로도 막히는 시각이라 구분되지 않았다. 화~금 06:15~08:30 이나 평일 16:05~17:45 에 동기화가 되면 한국 시간으로 적용된 것이다.
+- 태그 PR 병합에서 클러스터 반영까지 걸리는 시간과 'risk 만 다시 뜨고 collector 는 OutOfSync 로만 보임'(S9-2). 다음 실제 태그 PR 때 본다.
