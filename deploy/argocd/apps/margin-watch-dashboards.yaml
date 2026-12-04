@@ -1,0 +1,22 @@
+# Argo CD Application: margin-watch-dashboards (U3 PR-C). Grafana 대시보드 ConfigMap. 자동 반영.
+# 검사: deploy/argocd/check.sh. 적용: deploy/argocd/apply-apps.sh. finalizer 를 두지 않는다(Application 을 지워도 자원은 남는다).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: margin-watch-dashboards
+  namespace: argocd
+spec:
+  project: margin-watch
+  source:
+    repoURL: https://github.com/CloakingGhost/futures-risk-ops.git
+    targetRevision: main
+    path: deploy/helm/margin-watch-dashboards
+    helm:
+      releaseName: margin-watch-dashboards
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: false

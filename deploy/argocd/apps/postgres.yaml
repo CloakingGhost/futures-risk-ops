@@ -1,0 +1,22 @@
+# Argo CD Application: postgres (U3 PR-C). PostgreSQL StatefulSet+PVC. 자동 반영, prune 없음(PVC 를 지우지 않는다).
+# 검사: deploy/argocd/check.sh. 적용: deploy/argocd/apply-apps.sh. finalizer 를 두지 않는다(Application 을 지워도 자원은 남는다).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: postgres
+  namespace: argocd
+spec:
+  project: margin-watch
+  source:
+    repoURL: https://github.com/CloakingGhost/futures-risk-ops.git
+    targetRevision: main
+    path: deploy/helm/postgres
+    helm:
+      releaseName: postgres
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: margin-watch
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: false

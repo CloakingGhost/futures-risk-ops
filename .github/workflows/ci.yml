@@ -81,6 +81,8 @@ jobs:
         run: bash deploy/monitoring/check-logging.sh
       - name: deploy/gitops/check.sh (image tag values for Argo CD)
         run: bash deploy/gitops/check.sh && bash deploy/gitops/test-check.sh
+      - name: deploy/argocd/check.sh (Argo CD project, windows, Applications)
+        run: bash deploy/argocd/check.sh && bash deploy/argocd/test-check.sh
 
   ops-agent:
     runs-on: ubuntu-24.04

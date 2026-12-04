@@ -1,0 +1,39 @@
+# Argo CD AppProject(U3 PR-C). 앱 7개가 쓸 수 있는 범위와 동기화 창을 정한다. 검사: deploy/argocd/check.sh
+#
+# 범위: 이 저장소 하나 → margin-watch·monitoring 네임스페이스만. 클러스터 범위 자원(ClusterRole, CRD, Namespace 등)과
+#       Secret 은 만들지 않는다(차트 7개에 둘 다 없다. Secret 은 deploy/k3d/create-secrets.sh 가 PC 에서 만든다).
+# 동기화 창(한국 시간): 장이 열린 시간과 그 앞뒤에는 자동·수동 동기화를 모두 막는다(manualSync 없음).
+#   막는 시간: 평일 08:30~16:05(주간장 08:45~15:45 + 16:00 일봉), 평일 17:45~다음 날 06:15(야간장 18:00~06:00)
+#   열리는 시간: 평일 06:15~08:30, 16:05~17:45, 토 06:15 ~ 월 08:30
+#   휴장 평일도 막는다(단순하게). 특수 개장일(수능일 등)은 시간이 밀리므로 그날은 태그 PR 을 병합하지 않는다(docs/deploy-argocd.md).
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: margin-watch
+  namespace: argocd
+spec:
+  description: futures-risk-ops self-hosted apps (read-only market data collection and risk calculation)
+  sourceRepos:
+    - https://github.com/CloakingGhost/futures-risk-ops.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: margin-watch
+    - server: https://kubernetes.default.svc
+      namespace: monitoring
+  clusterResourceWhitelist: []
+  namespaceResourceBlacklist:
+    - group: ""
+      kind: Secret
+  syncWindows:
+    - kind: deny
+      schedule: "30 8 * * 1-5"
+      duration: 7h35m
+      timeZone: Asia/Seoul
+      applications:
+        - "*"
+    - kind: deny
+      schedule: "45 17 * * 1-5"
+      duration: 12h30m
+      timeZone: Asia/Seoul
+      applications:
+        - "*"

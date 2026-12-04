@@ -1,0 +1,22 @@
+# Argo CD Application: ops-agent-rbac (U3 PR-C). Claude 읽기 전용 계정 Role(margin-watch·monitoring 두 네임스페이스). 자동 반영.
+# 검사: deploy/argocd/check.sh. 적용: deploy/argocd/apply-apps.sh. finalizer 를 두지 않는다(Application 을 지워도 자원은 남는다).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ops-agent-rbac
+  namespace: argocd
+spec:
+  project: margin-watch
+  source:
+    repoURL: https://github.com/CloakingGhost/futures-risk-ops.git
+    targetRevision: main
+    path: deploy/helm/ops-agent-rbac
+    helm:
+      releaseName: ops-agent-rbac
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: margin-watch
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: false

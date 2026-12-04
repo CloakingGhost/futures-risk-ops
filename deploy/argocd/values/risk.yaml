@@ -1,0 +1,5 @@
+# Argo CD 가 risk 차트에 더하는 운영 값(U3 PR-C). 2026-12-04 helm 릴리스(`helm get values risk`)에서 옮겼다.
+# 이미지 값은 deploy/gitops/values/risk.yaml(태그 PR 만 바꾼다).
+monitoring:
+  serviceMonitor:
+    enabled: true
