@@ -1,0 +1,162 @@
+# release: main 에 들어간 코드를 이미지로 만들어 GHCR 에 올리고, 배포 값의 태그를 바꾸는 PR 을 연다(U3 PR-B).
+# 설명은 docs/ci.md 'release'. 배포 승인은 사람이 태그 PR 을 병합하는 것이다(main 은 PR 필수, 직접 커밋하지 않는다).
+#
+# 흐름: changes(바뀐 앱 고르기) → image(앱마다 빌드 → Trivy → ghcr.io/cloakingghost/futures-risk-ops-<앱>:<커밋 SHA>)
+#       → tag-pr(deploy/gitops/values/<앱>.yaml 의 tag 한 줄만 바꾼 PR, 그 PR 에서 ci 를 dispatch 로 부른다)
+# 무한 반복 없음: 태그 PR 의 병합은 deploy/gitops/values/ 만 바꾸므로 paths-ignore 에 걸려 이 워크플로가 돌지 않는다.
+# GITHUB_TOKEN 으로 만든 PR·푸시는 다른 워크플로를 깨우지 않으므로 ci 는 workflow_dispatch 로 부른다(예외로 허용된다).
+# 지키는 것은 ci.yml 과 같다: 액션·이미지 고정, 비밀은 GITHUB_TOKEN 만, 기본 읽기 권한(쓰기는 필요한 잡에만), latest 태그 없음.
+name: release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
+      - "deploy/gitops/values/**"
+  # 수동 실행은 두 앱을 모두 만든다(첫 이미지, 다시 만들기)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # 두 병합이 겹치면 차례로 돈다(태그 PR 이 서로 엇갈리지 않게)
+  group: release
+  cancel-in-progress: false
+
+env:
+  TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+  REGISTRY_PREFIX: ghcr.io/cloakingghost/futures-risk-ops
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      apps: ${{ steps.pick.outputs.apps }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Pick apps to rebuild
+        id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          before="$BEFORE"
+          [ "$EVENT" = workflow_dispatch ] && before=""
+          apps="$(bash .github/release/changed-apps.sh "$before" "$GITHUB_SHA")"
+          echo "apps=$apps" | tee -a "$GITHUB_OUTPUT"
+          echo "apps to release: $apps" >> "$GITHUB_STEP_SUMMARY"
+
+  image:
+    needs: changes
+    if: needs.changes.outputs.apps != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        app: ${{ fromJSON(needs.changes.outputs.apps) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # ci 의 images 잡과 같은 빌드(미러, 429 재시도). 라벨로 패키지를 이 저장소에 잇는다
+      - name: docker build ${{ matrix.app }}
+        env:
+          APP: ${{ matrix.app }}
+        run: |
+          bash .github/retry-on-429.sh docker build --build-arg GRADLE_ARGS="-I .github/ci-init.gradle" \
+              --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+              --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+              --label "org.opencontainers.image.description=futures-risk-ops ${APP} (self-hosted, no keys or market data inside)" \
+              -f "$APP/Dockerfile" -t "${REGISTRY_PREFIX}-${APP}:${GITHUB_SHA}" .
+      # 올리기 전에 ci 와 같은 기준으로 검사한다. 실패하면 올리지 않는다
+      - name: trivy image ${{ matrix.app }}
+        env:
+          APP: ${{ matrix.app }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/trivy-cache"
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+              -v "$PWD:/work:ro" -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" \
+              "$TRIVY_IMAGE" image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+              --ignorefile /work/.trivyignore --no-progress "${REGISTRY_PREFIX}-${APP}:${GITHUB_SHA}"
+      - name: push ${{ matrix.app }} to GHCR
+        env:
+          APP: ${{ matrix.app }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "${REGISTRY_PREFIX}-${APP}:${GITHUB_SHA}"
+          docker logout ghcr.io
+          echo "pushed ${REGISTRY_PREFIX}-${APP}:${GITHUB_SHA}" >> "$GITHUB_STEP_SUMMARY"
+
+  tag-pr:
+    needs: [changes, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.2
+      - name: Open the image tag PR
+        env:
+          APPS: ${{ needs.changes.outputs.apps }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          short="${GITHUB_SHA:0:7}"
+          branch="chore/image-tag-$short"
+          list="$(echo "$APPS" | tr -d '[]"' | tr ',' ' ')"
+          for app in $list; do
+              bash .github/release/set-image-tag.sh "$app" "$GITHUB_SHA"
+          done
+          # 바꾼 값이 차트에 그대로 렌더링되는지 본다. 실패하면 PR 을 열지 않는다
+          bash deploy/gitops/check.sh --released
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add deploy/gitops/values/
+          git commit -m "chore(gitops): image tag $short ($list)" -m "Automated by the release workflow for commit $GITHUB_SHA."
+          git push origin "$branch"
+          body="$(cat <<EOF
+          ## 변경 내용
+
+          release 워크플로가 만든 자동 PR 이다. \`deploy/gitops/values/\` 의 이미지 태그만 커밋 \`$GITHUB_SHA\` 로 바꾼다(앱: $list).
+          이미지: \`${REGISTRY_PREFIX}-<앱>:$GITHUB_SHA\` (Trivy 통과 뒤 올림)
+
+          - **이 PR 을 병합하는 것이 배포 승인이다.** Argo CD 는 장이 닫힌 동기화 창(평일 06:15~08:30, 16:05~17:45, 주말)에만 반영한다.
+          - **collector 는 자동으로 바뀌지 않는다.** 창 안에서 사람이 수동 동기화한다(\`docs/deploy-argocd.md\`). 하루 1회 이하로 병합한다(KIS 토큰).
+          - 특수 개장일(예: 수능일)에는 병합하지 않는다. 더 새로운 태그 PR 이 있으면 이 PR 은 닫는다.
+
+          ## 테스트
+
+          - [ ] \`ci\` 녹색(이 PR 에서 dispatch 로 돈다)
+
+          ## AI 활용 (필수)
+
+          - **맡긴 것**: 자동 생성 PR(release 워크플로). 사람이나 AI 가 쓴 코드 변경 없음
+          - **직접 바꾼 것**: 없음
+          - **검증한 방법**: \`ci\`, 병합 전 사람이 태그와 대상 커밋을 확인
+
+          ## 규칙 확인 (CLAUDE.md)
+
+          - [x] 주문 API 호출 코드가 없다
+          - [x] 키·시크릿이 코드, 설정, 로그, 테스트에 없다
+          - [x] 실제 시세 캡처가 포함되지 않았다
+          - [ ] 이 변경을 30분 안에 직접 설명할 수 있다
+          EOF
+          )"
+          gh pr create --base main --head "$branch" --title "chore(gitops): image tag $short ($list)" --body "$body"
+          # GITHUB_TOKEN 으로 연 PR 에서는 ci 가 저절로 돌지 않는다. dispatch 는 예외라 여기서 부른다(필수 검사 'ci' 를 채운다)
+          gh workflow run ci.yml --ref "$branch"
+          echo "opened tag PR on $branch and dispatched ci" >> "$GITHUB_STEP_SUMMARY"

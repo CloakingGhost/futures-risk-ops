@@ -64,7 +64,8 @@ docker compose --profile app up -d --build                     # DB + collector 
 ./ops-agent/check.sh                                           # ops-agent 시험(uv, 클러스터 없이 합성값). ops-agent 를 바꾸면 커밋 전 필수
 ```
 
-- CI(`ci`)는 PR·main 푸시마다 위 검사를 리눅스에서 그대로 부르고(`./gradlew test`, `deploy/monitoring/check*.sh`(helm/check.sh 포함), `ops-agent/check.sh`, ps1 문법, `.github/check-workflows.sh`) gitleaks·Trivy 를 더한다. 잡과 버전은 [docs/ci.md](docs/ci.md).
+- CI(`ci`)는 PR·main 푸시마다 위 검사를 리눅스에서 그대로 부르고(`./gradlew test`, `deploy/monitoring/check*.sh`(helm/check.sh 포함), `deploy/gitops/check.sh`, `ops-agent/check.sh`, ps1 문법, `.github/check-workflows.sh`) gitleaks·Trivy 를 더한다. 잡과 버전은 [docs/ci.md](docs/ci.md).
+- release(`release`)는 main 에 코드가 들어가면 바뀐 앱 이미지를 `ghcr.io/cloakingghost/futures-risk-ops-<앱>:<커밋 SHA>` 로 올리고, `deploy/gitops/values/<앱>.yaml` 의 태그만 바꾸는 PR 을 연다. 그 태그 PR 을 사람이 병합하는 것이 배포 승인이다. 태그 값은 손으로 고치지 않는다([docs/ci.md](docs/ci.md) 'release').
 
 - 선물만 다룬다. 옵션은 v0.1 범위에서 뺐다(README 로드맵).
 - 모듈별 규칙은 각 폴더의 `CLAUDE.md` 에 있다(`collector/`, `db/`, `risk/`, `simulator/`). 그 폴더 파일을 다루기 전에 읽는다.

@@ -1,6 +1,7 @@
 # risk 차트 값. collector 와 달리 읽기 전용 API 라서 복제본 수를 값으로 바꿀 수 있다(기본 1).
 
-# 이미지는 레지스트리 없이 `k3d image import` 로 넣는다(deploy/k3d/up.sh --import). GHCR 푸시는 Day 11 CI 에서 한다.
+# 기본값은 PC 개발용: 레지스트리 없이 `k3d image import` 로 넣는다(deploy/k3d/up.sh --import).
+# 클러스터 배포(Argo CD)는 deploy/gitops/values/ 의 GHCR 이미지 값을 더한다(U3, docs/ci.md 'release').
 image:
   repository: futures-risk-ops-risk
   tag: local

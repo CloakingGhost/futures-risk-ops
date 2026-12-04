@@ -79,6 +79,8 @@ jobs:
         run: bash deploy/monitoring/check-dashboards.sh
       - name: deploy/monitoring/check-logging.sh
         run: bash deploy/monitoring/check-logging.sh
+      - name: deploy/gitops/check.sh (image tag values for Argo CD)
+        run: bash deploy/gitops/check.sh && bash deploy/gitops/test-check.sh
 
   ops-agent:
     runs-on: ubuntu-24.04
@@ -98,7 +100,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Workflow rules (pinned actions and images, no secrets)
-        run: bash .github/check-workflows.sh && bash .github/test-check-workflows.sh && bash .github/test-retry-on-429.sh
+        run: bash .github/check-workflows.sh && bash .github/test-check-workflows.sh && bash .github/test-retry-on-429.sh && bash .github/release/test-release-scripts.sh
       # 예약 작업용 ps1 은 리눅스에서 실행할 수 없어 문법만 본다(실행하지 않는다)
       - name: PowerShell syntax (deploy/backup/*.ps1, parse only)
         shell: pwsh
