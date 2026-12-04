@@ -22,9 +22,9 @@ KIS API 로 코스피200 선물·옵션을 다루는 개인 개발자용 셀프 
 | Day 9 | 완료, PR #14~#17 병합(2026-11-21). 모니터링, 알람 8개(Slack), 대시보드 4종, 로그 수집 | [day8-day9.md](history/day8-day9.md) |
 | U1 | 완료, PR #20·#21·#22 병합(2026-12-01). 알람 오탐 수정·알람 시험·런북·백업과 복원 | [open-items.md](history/open-items.md), `docs/ops-log/2026-11-30-u1-*`·`2026-12-0*-u1-*` |
 | U2 | 완료, PR #24·#25·#26 병합(2026-12-02). Claude 가 지표·로그·파드 상태를 읽기만 하는 MCP 3종 | [../ops-agent/README.md](../ops-agent/README.md), [ai-log](ai-log/2026-12-02-u2-mcp-compare.md) |
-| U3 | 진행 중. CI·필수 검사·GHCR·태그 PR(PR #28·#30~#32), Argo CD 파일(PR #33) 병합(2026-12-03~12-04). 클러스터 설치·인수(S7~S10)는 평일 창에서 | [ci.md](ci.md), [deploy-argocd.md](deploy-argocd.md), [portfolio/week2.md](portfolio/week2.md) |
+| U3 | 완료, PR #28·#30~#33 병합(2026-12-03~12-04). CI·필수 검사·GHCR·태그 PR, Argo CD 설치·인수(12/4 18:34~18:51, 사용자 결정으로 야간장 중). 남은 확인은 open-items | [ci.md](ci.md), [deploy-argocd.md](deploy-argocd.md), [portfolio/week2.md](portfolio/week2.md) |
 
-지금은 Day 10~20 을 날짜가 아니라 묶음 U1~U9 순서로 진행한다(사용자 결정, 2026-11-21). U1·U2 가 끝났고 U3 를 진행 중이다.
+지금은 Day 10~20 을 날짜가 아니라 묶음 U1~U9 순서로 진행한다(사용자 결정, 2026-11-21). U1~U3 가 끝났다.
 
 (지난 결정, 2026-11-01. Day 5·6 은 개발이 없는 날이라 지금은 따르지 않는다.) 일정상 2026-11-01 은 Day 6 를 시작할 날이지만, 밀린 Day 5 까지 포함해서 작업한다(사용자 결정, 2026-11-01). Day 5 를 먼저 끝내고 Day 6 로 넘어간다.
 

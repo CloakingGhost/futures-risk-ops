@@ -32,6 +32,8 @@
 | release 첫 실행 | 두 앱 빌드·Trivy·GHCR 푸시·태그 PR 약 2분 30초 | [ci.md](../ci.md) '첫 release 결과' |
 | GHCR | 공개 패키지 2개, 로그인 없이 `docker pull`(risk 138MB) | 같은 곳 |
 | 반복 없음(S6) | 태그 PR 병합에서 release 0회, 시뮬레이터만 바꾼 병합에서 이미지 0개 | 같은 곳 |
-| Argo CD 메모리 | 미확인(설치 뒤 `kubectl top pod -n argocd`) | S7 |
-| 병합 → 클러스터 반영 시간 | 미확인(S9) | S9 |
-| 장중 동기화 거절 | 미확인(S10) | S10 |
+| Argo CD 설치 | 51초, 메모리 합계 205Mi(컨트롤러 161·repo-server 39·redis 5, 기준 800MiB) | [ops-log 12-04 Argo CD](../ops-log/2026-12-04-u3-argocd.md) |
+| 넘겨받기 | 앱 7개, 파드 재시작 0(차이 없는 4개는 그대로 Synced) | [ops-log 12-04 Argo CD](../ops-log/2026-12-04-u3-argocd.md) |
+| collector 전환(GHCR 이미지) | 공백 약 25초, 재시작 1회 | [ops-log 12-04 Argo CD](../ops-log/2026-12-04-u3-argocd.md) |
+| 자동 반영(S9-1) | Application 적용 1초 뒤 대시보드 변경이 사람 손 없이 반영. 태그 PR 병합 → 반영 시간은 미확인(다음 실제 배포 때) | [ops-log 12-04 Argo CD](../ops-log/2026-12-04-u3-argocd.md) |
+| 장중 동기화 거절(S10) | 금 18:37 야간장 중 risk 동기화가 창에 막힘. 막힌 요청은 지움 | [ops-log 12-04 Argo CD](../ops-log/2026-12-04-u3-argocd.md) |
