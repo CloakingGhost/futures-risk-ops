@@ -64,5 +64,9 @@ expect open 1 0000; expect open 1 0614; expect open 1 0829      # 월요일 새�
 expect closed 6 0000; expect closed 6 0614; expect open 6 0615; expect open 6 2359   # 금 17:45 ~ 토 06:15 막힘
 expect open 7 0000; expect open 7 1200; expect open 7 2359
 echo "ok: window.sh matches the deny windows"
+# sync.sh 는 한국 시간을 TZ=KST-9 로 얻는다(TZ=Asia/Seoul 은 시간대 데이터가 없는 Git Bash 에서 UTC 가 된다)
+grep -q 'TZ=Asia/Seoul' deploy/argocd/sync.sh && fail "sync.sh must use TZ=KST-9 (TZ=Asia/Seoul falls back to UTC without tzdata)"
+[ "$(TZ=KST-9 date -d '2026-12-04T09:37:00Z' +%H%M)" = 1837 ] || fail "TZ=KST-9 is not UTC+9 here"
+echo "ok: sync.sh uses KST"
 
 echo "OK: argocd tests passed"

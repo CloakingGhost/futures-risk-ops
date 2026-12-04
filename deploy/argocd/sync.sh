@@ -26,15 +26,15 @@ ctx="$(kubectl config current-context)"
 kubectl -n "$NS" get application "$app" >/dev/null
 
 . "$(dirname "$0")/window.sh"
-if [ "$local_check" = 1 ] && ! in_window "$(TZ=Asia/Seoul date +%u)" "$(TZ=Asia/Seoul date +%H%M)"; then
-    fail "outside the sync window (KST $(TZ=Asia/Seoul date '+%a %H:%M')). Open: weekdays 06:15-08:30, 16:05-17:45, Sat 06:15 - Mon 08:30"
+if [ "$local_check" = 1 ] && ! in_window "$(TZ=KST-9 date +%u)" "$(TZ=KST-9 date +%H%M)"; then
+    fail "outside the sync window (KST $(TZ=KST-9 date '+%a %H:%M')). Open: weekdays 06:15-08:30, 16:05-17:45, Sat 06:15 - Mon 08:30"
 fi
 
 clear_op() {
     kubectl -n "$NS" patch application "$app" --type json -p '[{"op":"remove","path":"/operation"}]' >/dev/null 2>&1 || true
 }
 
-echo "== sync $app (requested $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M:%S') KST)"
+echo "== sync $app (requested $(TZ=KST-9 date '+%Y-%m-%d %H:%M:%S') KST)"
 kubectl -n "$NS" patch application "$app" --type merge \
     -p '{"operation":{"initiatedBy":{"username":"deploy/argocd/sync.sh"},"sync":{"revision":"main"}}}' >/dev/null
 
