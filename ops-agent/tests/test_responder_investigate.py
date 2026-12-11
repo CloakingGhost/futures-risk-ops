@@ -74,7 +74,7 @@ def test_a_tool_outside_the_seven_stops_the_run_at_once(run, scenario):
 
 def test_child_gets_no_webhook_api_key_or_session_link_and_runs_in_an_empty_folder(run, tmp_path, monkeypatch):
     monkeypatch.setenv("SLACK_AI_WEBHOOK", "https://example.invalid/synthetic")
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "synthetic-not-a-key")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "FAKEVALUE")
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "synthetic")
     run("ok")
     seen = dump(tmp_path)

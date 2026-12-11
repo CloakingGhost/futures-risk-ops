@@ -66,9 +66,9 @@ def test_model_text_cannot_ping_everyone_or_insert_links(injected):
 
 def test_secret_looking_text_is_masked_again_before_sending():
     text = slack.format_report(
-        (ALERT,), verified(cause="token=abcDEF123456 계좌 12345678-01", quote="KIS_APP_SECRET=Zx9Yw8Vu7Ts6"), BASE
+        (ALERT,), verified(cause="token=FAKETOKEN11 계좌 12345678-01", quote="KIS_APP_SECRET=FAKEVALUE77"), BASE
     )
-    assert "abcDEF123456" not in text and "12345678-01" not in text and "Zx9Yw8Vu7Ts6" not in text
+    assert "FAKETOKEN11" not in text and "12345678-01" not in text and "FAKEVALUE77" not in text
     assert "&lt;가림&gt;" in text
 
 
