@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -186,3 +187,19 @@ def test_fixture_dry_run_investigates_and_prints_without_writing_state(tmp_path,
     out = capsys.readouterr().out
     assert out.startswith("[AI 분석] CollectorNoTradeInSession ")
     assert not (tmp_path / "state.json").exists() and not list(tmp_path.glob("runs-*.jsonl"))
+
+
+def test_log_file_gets_the_log_lines_instead_of_stderr(tmp_path, capsys):
+    def down(targets):
+        raise poll.PollError("kubectl failed (exit 1): synthetic")
+
+    log_file = tmp_path / "logs" / "responder.log"
+    try:
+        code = cli.main(["--once", "--dry-run", "--data-dir", str(tmp_path), "--log-file", str(log_file)], fetch=down)
+    finally:
+        for handler in logging.getLogger().handlers[:]:  # 파일을 닫아 tmp_path 를 지울 수 있게
+            handler.close()
+            logging.getLogger().removeHandler(handler)
+    assert code == 1
+    assert "poll failed: kubectl failed (exit 1): synthetic" in log_file.read_text(encoding="utf-8")
+    assert "poll failed" not in capsys.readouterr().err

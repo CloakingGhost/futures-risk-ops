@@ -1,0 +1,73 @@
+# run-responder.ps1 시험(가짜 uv, 합성 .env). 통과하면 0. CI scripts 잡이 pwsh 로 부른다. PC 에서도:
+#   pwsh -NoProfile -File ops-agent/test-run-responder.ps1      (또는 powershell -NoProfile -ExecutionPolicy Bypass -File ...)
+# 응답기·클러스터·Slack 을 쓰지 않는다. 값은 모두 합성이다(FAKE 표시, 웹훅 모양 아님).
+$ErrorActionPreference = 'Stop'
+$wrapper = Join-Path $PSScriptRoot 'run-responder.ps1'
+$root = Join-Path ([System.IO.Path]::GetTempPath()) ("mw-run-responder-" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $root | Out-Null
+$synthetic = 'FAKEWEBHOOKVALUE01'
+
+# 가짜 uv: 받은 인자와, 환경변수가 기대한 값인지(참·거짓)만 적는다. 값 자체는 적지 않는다
+$fakeUv = Join-Path $root 'fake-uv.ps1'
+Set-Content -LiteralPath $fakeUv -Encoding UTF8 -Value @'
+$record = [ordered]@{
+    args = @($args)
+    webhook_matches = ($env:SLACK_AI_WEBHOOK -eq $env:FAKE_EXPECTED)
+    other_key_set = [bool]$env:FAKE_OTHER_KEY
+    uv_env = $env:UV_PROJECT_ENVIRONMENT
+}
+$record | ConvertTo-Json | Set-Content -LiteralPath $env:FAKE_RECORD -Encoding UTF8
+exit 0
+'@
+
+$failed = 0
+function Check([string]$what, [bool]$ok) {
+    # Write-Host: Invoke-Case 안에서 불려도 함수의 반환값에 섞이지 않게
+    if ($ok) { Write-Host "  ok: $what" } else { Write-Host "  FAIL: $what"; $script:failed++ }
+}
+function Invoke-Case([string]$name, [string[]]$lines) {
+    Write-Host "== $name"
+    $dir = Join-Path $root ([guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $dir | Out-Null
+    $envFile = Join-Path $dir '.env'
+    if ($null -ne $lines) { Set-Content -LiteralPath $envFile -Value $lines -Encoding UTF8 }
+    $env:FAKE_RECORD = Join-Path $dir 'record.json'
+    $env:FAKE_EXPECTED = $synthetic
+    Remove-Item Env:SLACK_AI_WEBHOOK, Env:UV_PROJECT_ENVIRONMENT, Env:FAKE_OTHER_KEY -ErrorAction SilentlyContinue
+    $output = & $wrapper -EnvFile $envFile -DataDir (Join-Path $dir 'data') -UvPath $fakeUv -ResponderArgs '--once' 2>&1 | Out-String
+    $code = $LASTEXITCODE
+    $logFile = Join-Path $dir 'data/responder.log'
+    $logText = if (Test-Path -LiteralPath $logFile) { Get-Content -LiteralPath $logFile -Raw } else { '' }
+    $record = if (Test-Path -LiteralPath $env:FAKE_RECORD) { Get-Content -LiteralPath $env:FAKE_RECORD -Raw | ConvertFrom-Json } else { $null }
+    Check 'the value never shows in output or log' (-not ($output + $logText).Contains($synthetic))
+    return [pscustomobject]@{ Code = $code; Record = $record; Dir = $dir; Output = $output; Log = $logText }
+}
+
+$r = Invoke-Case 'one line: passed only to this process, separate venv, log file' @(
+    '# synthetic .env for the wrapper test', 'FAKE_OTHER_KEY=FAKEOTHER1', "SLACK_AI_WEBHOOK=$synthetic", 'SLACK_MEMBER_ID=')
+Check 'exit 0' ($r.Code -eq 0)
+Check 'the responder saw the value' ($r.Record.webhook_matches -eq $true)
+Check 'no other line was loaded' ($r.Record.other_key_set -eq $false)
+Check 'separate venv under the data dir' ($r.Record.uv_env -eq (Join-Path (Join-Path $r.Dir 'data') 'venv'))
+Check 'runs the responder module' ((@($r.Record.args) -join ' ') -match '^run --frozen --directory .+ python -m ops_agent\.responder --log-file .+responder\.log --once$')
+
+$r = Invoke-Case 'quoted value and spaces are trimmed' @("  SLACK_AI_WEBHOOK = `"$synthetic`"  ")
+Check 'exit 0' ($r.Code -eq 0)
+Check 'the responder saw the unquoted value' ($r.Record.webhook_matches -eq $true)
+
+foreach ($case in @(
+        @{ name = 'missing line'; lines = @('SLACK_MEMBER_ID=', "# SLACK_AI_WEBHOOK=$synthetic") },
+        @{ name = 'empty value'; lines = @('SLACK_AI_WEBHOOK=') },
+        @{ name = 'two lines'; lines = @("SLACK_AI_WEBHOOK=$synthetic", "SLACK_AI_WEBHOOK=$synthetic") },
+        @{ name = 'no .env file'; lines = $null })) {
+    $r = Invoke-Case "refused: $($case.name)" $case.lines
+    Check 'exit 2' ($r.Code -eq 2)
+    Check 'the responder was not started' ($null -eq $r.Record)
+    Check 'the reason is in the log' ($r.Log -match 'ERROR ')
+}
+
+Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item Env:SLACK_AI_WEBHOOK, Env:UV_PROJECT_ENVIRONMENT, Env:FAKE_RECORD, Env:FAKE_EXPECTED -ErrorAction SilentlyContinue
+if ($failed -gt 0) { Write-Output "FAILED: $failed check(s)"; exit 1 }
+Write-Output "OK: run-responder tests passed"
+exit 0

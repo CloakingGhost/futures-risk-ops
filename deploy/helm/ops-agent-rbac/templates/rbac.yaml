@@ -53,8 +53,9 @@ subjects:
     name: ops-agent-reader
     namespace: margin-watch
 ---
-# monitoring 에서는 Prometheus·Loki 두 서비스의 프록시를 읽는 것만. GET 만 허용되므로(HTTP GET -> get)
-# 프록시를 통한 POST·DELETE(Loki 쓰기·삭제 등)는 막힌다. 파드·로그·Secret 은 없다.
+# monitoring 에서는 Prometheus·Loki·Alertmanager 세 서비스의 프록시를 읽는 것만. GET 만 허용되므로(HTTP GET -> get)
+# 프록시를 통한 POST·DELETE(Loki 쓰기·삭제, Alertmanager 침묵 만들기·알람 넣기 등)는 막힌다. 파드·로그·Secret 은 없다.
+# Alertmanager 는 응답기(ops-agent/ops_agent/responder)가 울리는 알람 목록(/api/v2/alerts)을 읽으려고 더했다(U4).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -67,7 +68,7 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: ["services/proxy"]
-    resourceNames: ["kube-prometheus-stack-prometheus:9090", "loki:3100"]
+    resourceNames: ["kube-prometheus-stack-prometheus:9090", "loki:3100", "kube-prometheus-stack-alertmanager:9093"]
     verbs: ["get"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1

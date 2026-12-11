@@ -37,6 +37,7 @@ expect yes margin-watch list deployments.apps
 expect yes margin-watch list cronjobs.batch
 expect yes monitoring get "$PROM" --subresource=proxy
 expect yes monitoring get services/loki:3100 --subresource=proxy
+expect yes monitoring get services/kube-prometheus-stack-alertmanager:9093 --subresource=proxy   # 응답기의 알람 목록 읽기
 
 echo "== refused"
 expect no margin-watch get secrets
@@ -53,7 +54,8 @@ expect no margin-watch watch pods
 expect no monitoring get pods
 expect no monitoring get secrets
 expect no monitoring get services/kube-prometheus-stack-grafana:80 --subresource=proxy
-expect no monitoring get services/kube-prometheus-stack-alertmanager:9093 --subresource=proxy
+expect no monitoring create services/kube-prometheus-stack-alertmanager:9093 --subresource=proxy  # 침묵·알람 넣기
+expect no monitoring delete services/kube-prometheus-stack-alertmanager:9093 --subresource=proxy
 expect no monitoring create "$PROM" --subresource=proxy
 expect no monitoring delete services/loki:3100 --subresource=proxy
 expect no monitoring create services/loki:3100 --subresource=proxy

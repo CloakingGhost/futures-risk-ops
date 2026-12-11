@@ -8,6 +8,7 @@
   --fixture F --dry-run  위와 같고 Slack 대신 화면에 출력한다(웹훅 없어도 됨)
   --claude PATH        claude 대신 쓸 실행 파일(시험용 가짜). .py 면 지금 파이썬으로 실행한다
   --data-dir DIR       기록·상태 폴더(기본 %LOCALAPPDATA%\\margin-watch\\responder)
+  --log-file FILE      로그를 stderr 대신 이 파일에 덧붙인다(예약 작업 래퍼 run-responder.ps1 이 쓴다)
 """
 
 from __future__ import annotations
@@ -221,12 +222,18 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--config", type=Path, default=config.DEFAULT_CONFIG)
     parser.add_argument("--claude", help="claude executable to use (tests use a fake)")
     parser.add_argument("--data-dir", type=Path, help="records and state (default under LOCALAPPDATA)")
+    parser.add_argument("--log-file", type=Path, help="append logs to this file instead of stderr")
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None, *, fetch: Callable[..., list[poll.Alert]] = poll.fetch) -> int:
     args = _parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stderr)
+    log_format = "%(asctime)s %(levelname)s %(message)s"
+    if args.log_file:
+        args.log_file.parent.mkdir(parents=True, exist_ok=True)
+        logging.basicConfig(level=logging.INFO, format=log_format, filename=args.log_file, encoding="utf-8", force=True)
+    else:
+        logging.basicConfig(level=logging.INFO, format=log_format, stream=sys.stderr)
     try:
         cfg = config.load(args.config)
     except (config.ConfigError, OSError, ValueError) as error:
