@@ -1,0 +1,298 @@
+"""python -m ops_agent.responder
+
+  (옵션 없음)          상주: poll_seconds 마다 Alertmanager 를 읽고, 새 발생을 조사해 Slack 에 올린다(SLACK_AI_WEBHOOK 필요)
+  --once               위를 한 번만
+  --once --dry-run     모델을 부르지 않고 한 번 읽기: 대상 알람 수, 걸린 시간, 할 일 계획만 출력(상태 파일을 바꾸지 않는다)
+  --fixture F          폴링 대신 Alertmanager 모양 JSON 파일. 시작 시각은 '지금-60초'로 옮긴다. 실제 claude 로 조사한다.
+                       상태 파일을 쓰지 않는다(상한도 세지 않는다)
+  --fixture F --dry-run  위와 같고 Slack 대신 화면에 출력한다(웹훅 없어도 됨)
+  --claude PATH        claude 대신 쓸 실행 파일(시험용 가짜). .py 면 지금 파이썬으로 실행한다
+  --data-dir DIR       기록·상태 폴더(기본 %LOCALAPPDATA%\\margin-watch\\responder)
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import logging
+import sys
+import time
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+from ops_agent.common import KST
+from ops_agent.redact import redact
+from ops_agent.responder import batch, config, investigate, poll, prompt, schema, slack, verify
+from ops_agent.responder.state import State, append_run, default_data_dir
+
+log = logging.getLogger("ops_agent.responder")
+
+RETRY = frozenset({"schema", "timeout", "error"})  # 1회 다시 요청. 한도·로그인·경계 위반은 다시 하지 않는다
+THROTTLED = frozenset({"cap_hour", "cap_day", "late", "queue"})
+POLL_BACKOFF_MAX = 300
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Responder:
+    def __init__(
+        self,
+        cfg: config.Config,
+        state: State,
+        data_dir: Path,
+        *,
+        claude: list[str],
+        send: Callable[[str], bool],
+        clock: Callable[[], datetime] = utc_now,
+        sleep: Callable[[float], None] = time.sleep,
+        investigator: Callable[..., investigate.Outcome] = investigate.investigate,
+        version: str = "unknown",
+        record: bool = True,
+    ) -> None:
+        self.cfg, self.state, self.data_dir = cfg, state, data_dir
+        self.claude, self.send, self.clock, self.sleep = claude, send, clock, sleep
+        self.investigator, self.version, self.record = investigator, version, record
+
+    def handle(self, alerts: list[poll.Alert]) -> None:
+        now = self.clock()
+        self.state.prune(now)
+        new = [alert for alert in alerts if not self.state.is_seen(alert.key)]
+        if not new:
+            return
+        # 조사 전에 먼저 '봤다'고 적는다: 조사 중에 응답기가 죽어도 같은 발생을 다시 조사하지 않는다
+        self.state.mark_seen([alert.key for alert in new], now)
+        self.state.save()
+        plans = batch.plan(
+            new,
+            now,
+            batch_seconds=self.cfg.batch_seconds,
+            late_minutes=self.cfg.late_minutes,
+            queue_max=self.cfg.queue_max,
+        )
+        for item in plans:
+            if item.kind == "investigate":
+                self._investigate(item.alerts, seen_at=now)
+            else:
+                self._notice(item.kind, item.alerts)
+
+    def _notice(self, kind: str, alerts: tuple[poll.Alert, ...], reason: str = "") -> bool:
+        names = ",".join(alert.name for alert in alerts)
+        if kind in THROTTLED:
+            if not self.state.take_notice(kind, self.clock()):
+                log.info("notice skipped (already sent within an hour): kind=%s alerts=%s", kind, names)
+                return False
+            self.state.save()
+        log.info("notice: kind=%s alerts=%s", kind, names)
+        return self.send(slack.format_notice(alerts, kind, self.cfg.runbook_base, reason))
+
+    def _wait_for_original_alert(self, alerts: tuple[poll.Alert, ...]) -> None:
+        """Alertmanager 의 원래 알람(group_wait 30초)이 먼저 가도록 시작 뒤 min_post_delay_seconds 까지 기다린다."""
+        due = min(alert.starts_at for alert in alerts) + timedelta(seconds=self.cfg.min_post_delay_seconds)
+        wait = (due - self.clock()).total_seconds()
+        if wait > 0:
+            self.sleep(wait)
+
+    def _investigate(self, alerts: tuple[poll.Alert, ...], seen_at: datetime) -> None:
+        names = tuple(dict.fromkeys(alert.name for alert in alerts))
+        starts_at = min(alert.starts_at for alert in alerts)
+        record: dict[str, Any] = {
+            "alerts": list(names),
+            "fingerprints": [alert.fingerprint for alert in alerts],
+            "drill": any(alert.drill for alert in alerts),
+            "starts_at": _kst(starts_at),
+            "seen_at": _kst(seen_at),
+            "model": self.cfg.model,
+            "claude_version": self.version,
+        }
+        now = self.clock()
+        cap = self.state.cap_reason(now, self.cfg.max_per_hour, self.cfg.max_per_day)
+        if cap:
+            self._notice(f"cap_{cap}", alerts)
+            self._write({**record, "status": f"cap_{cap}"})
+            return
+        self.state.add_run(now)
+        self.state.save()
+        record["started_at"] = _kst(now)
+        outcome = investigate.Outcome(status="error")
+        attempts = []
+        for _ in range(2):
+            text = prompt.build(alerts, self.clock(), self.cfg.lookback_minutes)
+            outcome = self.investigator(
+                text,
+                claude=self.claude,
+                model=self.cfg.model,
+                schema=schema.json_schema(self.cfg.alerts),
+                data_dir=self.data_dir,
+                timeout=self.cfg.timeout_seconds,
+            )
+            attempts.append(
+                {
+                    "status": outcome.status,
+                    "elapsed": outcome.elapsed,
+                    "turns": outcome.turns,
+                    "duration_ms": outcome.duration_ms,
+                    "usage": outcome.usage,
+                    "tool_calls": len(outcome.calls),
+                    "detail": outcome.detail,
+                }
+            )
+            log.info(
+                "investigation: alerts=%s status=%s elapsed=%.1fs turns=%s tool_calls=%d",
+                ",".join(names),
+                outcome.status,
+                outcome.elapsed,
+                outcome.turns,
+                len(outcome.calls),
+            )
+            if outcome.status not in RETRY:
+                break
+        record["finished_at"] = _kst(self.clock())
+        record["attempts"] = attempts
+        record["status"] = outcome.status
+        if outcome.status == "ok" and outcome.report is not None:
+            checked = verify.verify(outcome.report, outcome.calls, names)
+            message = slack.format_report(alerts, checked, self.cfg.runbook_base)
+            record.update(
+                dropped_evidence=checked.dropped_evidence,
+                dropped_hypotheses=checked.dropped_hypotheses,
+                runbook_corrected=checked.runbook_corrected,
+                hypotheses=len(checked.report.hypotheses),
+            )
+        elif outcome.status == "limit":
+            message = slack.format_notice(alerts, "limit", self.cfg.runbook_base)
+        else:
+            message = slack.format_notice(alerts, "failed", self.cfg.runbook_base, outcome.status)
+        self._wait_for_original_alert(alerts)
+        posted = self.send(message)
+        posted_at = self.clock()
+        record["posted_at"] = _kst(posted_at) if posted else None
+        record["first_report_seconds"] = round((posted_at - starts_at).total_seconds(), 1) if posted else None
+        record["message"] = message  # 보고 본문. 저장소 밖 기록에만 남긴다(절대 규칙 3)
+        self._write(record)
+
+    def _write(self, record: dict[str, Any]) -> None:
+        if self.record:
+            append_run(self.data_dir, record, self.clock())
+
+
+def _kst(moment: datetime) -> str:
+    return moment.astimezone(KST).isoformat(timespec="seconds")
+
+
+def claude_command(path: str | None) -> list[str]:
+    if not path:
+        return ["claude"]
+    return [sys.executable, path] if path.endswith(".py") else [path]
+
+
+def make_sender(webhook: str | None) -> Callable[[str], bool]:
+    def send(text: str) -> bool:
+        if webhook is None:  # dry-run: 화면에만
+            print(text, flush=True)
+            print("-" * 40, flush=True)
+            return True
+        try:
+            slack.post(webhook, text)
+        except slack.SlackError as error:
+            log.error("%s", redact(str(error)))
+            return False
+        return True
+
+    return send
+
+
+def _shift_to_now(alerts: list[poll.Alert], now: datetime) -> list[poll.Alert]:
+    """--fixture: 가장 이른 시작이 '지금-60초' 가 되게 옮긴다(파일의 시각이 오래돼 '늦어서 생략' 되지 않게)."""
+    if not alerts:
+        return alerts
+    shift = now - timedelta(seconds=60) - min(alert.starts_at for alert in alerts)
+    return [dataclasses.replace(alert, starts_at=alert.starts_at + shift) for alert in alerts]
+
+
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="python -m ops_agent.responder", description="margin-watch alert responder")
+    parser.add_argument("--once", action="store_true", help="one poll cycle, then exit")
+    parser.add_argument("--dry-run", action="store_true", help="print instead of posting to Slack")
+    parser.add_argument("--fixture", type=Path, help="Alertmanager-shaped JSON file instead of polling")
+    parser.add_argument("--config", type=Path, default=config.DEFAULT_CONFIG)
+    parser.add_argument("--claude", help="claude executable to use (tests use a fake)")
+    parser.add_argument("--data-dir", type=Path, help="records and state (default under LOCALAPPDATA)")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None, *, fetch: Callable[..., list[poll.Alert]] = poll.fetch) -> int:
+    args = _parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stderr)
+    try:
+        cfg = config.load(args.config)
+    except (config.ConfigError, OSError, ValueError) as error:
+        log.error("cannot read config: %s", error)
+        return 2
+    webhook = None
+    if not args.dry_run:
+        try:
+            webhook = slack.read_webhook()
+        except slack.SlackError as error:
+            log.error("%s", error)
+            return 2
+    data_dir = args.data_dir or default_data_dir()
+    claude = claude_command(args.claude)
+
+    if args.once and args.dry_run and not args.fixture:
+        started = time.monotonic()
+        try:
+            alerts = fetch(cfg.alerts)
+        except poll.PollError as error:
+            log.error("poll failed: %s", error)
+            return 1
+        state = State(data_dir / "state.json")
+        new = [alert for alert in alerts if not state.is_seen(alert.key)]
+        plans = batch.plan(
+            new, utc_now(), batch_seconds=cfg.batch_seconds, late_minutes=cfg.late_minutes, queue_max=cfg.queue_max
+        )
+        print(f"target alerts firing: {len(alerts)} (new: {len(new)}), poll took {time.monotonic() - started:.1f}s")
+        for item in plans:
+            print(f"  would {item.kind}: {', '.join(alert.name for alert in item.alerts)}")
+        return 0
+
+    version = investigate.claude_version(claude)
+    sender = make_sender(webhook)
+    if args.fixture:
+        try:
+            alerts = poll.parse_alerts(args.fixture.read_text(encoding="utf-8"), cfg.alerts)
+        except (OSError, poll.PollError) as error:
+            log.error("cannot read fixture: %s", error)
+            return 2
+        if not alerts:
+            log.error("fixture has no target alert")
+            return 2
+        responder = Responder(
+            cfg, State(None), data_dir, claude=claude, send=sender, version=version, record=not args.dry_run
+        )
+        responder.handle(_shift_to_now(alerts, utc_now()))
+        return 0
+
+    state = State(data_dir / "state.json")
+    responder = Responder(cfg, state, data_dir, claude=claude, send=sender, version=version)
+    log.info("responder started: model=%s claude=%s poll=%ss alerts=%d", cfg.model, version, cfg.poll_seconds, len(cfg.alerts))
+    failures = 0
+    last_count = -1
+    while True:
+        try:
+            alerts = fetch(cfg.alerts)
+        except poll.PollError as error:
+            failures += 1
+            log.warning("poll failed (%d in a row): %s", failures, error)
+        else:
+            failures = 0
+            if len(alerts) != last_count:
+                log.info("target alerts firing: %d", len(alerts))
+                last_count = len(alerts)
+            responder.handle(alerts)
+        if args.once:
+            return 0 if failures == 0 else 1
+        time.sleep(min(POLL_BACKOFF_MAX, cfg.poll_seconds * (2 ** min(failures, 5))) if failures else cfg.poll_seconds)

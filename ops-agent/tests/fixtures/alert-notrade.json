@@ -1,0 +1,15 @@
+[
+  {
+    "annotations": {
+      "summary": "[합성] 장중인데 체결이 들어오지 않는다",
+      "description": "합성 픽스처다. 실제 알람이 아니다(응답기 --fixture 시험용)."
+    },
+    "endsAt": "2026-12-05T07:20:00.000Z",
+    "fingerprint": "0000synthetic0001",
+    "receivers": [{ "name": "slack" }],
+    "startsAt": "2026-12-05T07:10:03.123456789Z",
+    "status": { "inhibitedBy": [], "silencedBy": [], "state": "active" },
+    "updatedAt": "2026-12-05T07:10:03.123Z",
+    "labels": { "alertname": "CollectorNoTradeInSession", "severity": "critical", "namespace": "margin-watch" }
+  }
+]

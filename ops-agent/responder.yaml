@@ -1,0 +1,26 @@
+# 응답기(python -m ops_agent.responder) 설정. 비밀값은 없다: Slack 웹훅은 환경변수 SLACK_AI_WEBHOOK 에서만 읽는다.
+# 결정 출처: docs/u4 계획 4절(사용자 2026-12-04). 숫자를 바꾸면 tests/test_responder_*.py 를 함께 본다.
+
+# 조사할 알람. Alertmanager 의 Slack matcher(deploy/monitoring/kube-prometheus-stack-values.yaml)와
+# 규칙 파일(deploy/helm/margin-watch-rules/files/margin-watch.rules.yaml)의 8개와 같아야 한다(시험이 대조한다).
+alerts:
+  - CollectorNoTradeInSession
+  - CollectorIngestLatencyP95High
+  - CollectorReconnectsFrequent
+  - CollectorMissingVolume
+  - NodeDiskUsageHigh
+  - DbConnectionsHigh
+  - PodRestartingRepeatedly
+  - CollectorDailyCloseStale
+
+model: sonnet                # claude -p --model. 구독(Pro)으로 돈다. API 키로 부르지 않는다
+poll_seconds: 15             # Alertmanager 를 읽는 간격
+batch_seconds: 60            # 시작 시각이 이 안에 모인 알람은 한 조사로 묶는다
+queue_max: 3                 # 조사 하나가 도는 동안 기다릴 수 있는 묶음 수. 넘으면 '대기 초과' 한 줄
+max_per_hour: 4              # 조사 상한(개발과 같은 5시간 한도를 나눠 쓴다). 넘으면 '상한' 한 줄(시간당 1번)
+max_per_day: 10              # KST 날짜 기준
+late_minutes: 30             # 처음 본 때가 시작 뒤 이만큼 지났으면(절전에서 깨어남 등) 조사하지 않고 '늦어서 생략' 한 줄
+timeout_seconds: 150         # 조사 1회 시간 제한. 넘으면 프로세스 트리째 끝내고 1회 다시 요청
+lookback_minutes: 30         # 조사 구간 = 가장 이른 시작 - 이만큼 ~ 지금(최대 360분)
+min_post_delay_seconds: 35   # 시작 뒤 이만큼은 올리지 않는다: Alertmanager 의 group_wait(30초) 뒤에 원래 알람이 먼저 가게
+runbook_base: https://github.com/CloakingGhost/futures-risk-ops/blob/main/docs/runbooks/
