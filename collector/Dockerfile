@@ -15,7 +15,12 @@ RUN --mount=type=cache,target=/root/.gradle \
     && find collector/build/libs -name '*.jar' ! -name '*-plain.jar' -exec cp {} /app.jar \;
 
 FROM eclipse-temurin:17-jre
-RUN useradd --system --no-create-home --uid 10001 app
+# 베이스 이미지가 다시 빌드되기 전에 나온 OS 보안 패치를 받는다. 2026-12-11 glibc CVE-2026-136270(HIGH)이
+# Ubuntu 에서는 고쳐졌는데 temurin 이미지에 아직 없어 CI Trivy 가 막혔다(docs/ci.md). 새 패키지는 설치하지 않는다
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --no-create-home --uid 10001 app
 WORKDIR /app
 COPY --from=build /app.jar app.jar
 USER app
