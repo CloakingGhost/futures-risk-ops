@@ -1,0 +1,17 @@
+# gitleaks 설정(CI secrets 잡이 저장소 루트의 이 파일을 스스로 읽는다, docs/ci.md 'gitleaks').
+# 기본 규칙은 모두 그대로 쓴다. 예외는 아래 하나뿐이다.
+#
+# 시험·문서에 비밀값 모양의 합성값이 필요하면 값 안에 대문자 FAKE 를 넣는다(예: token=FAKETOKEN01).
+# 그런 값은 무작위처럼 보여도 잡지 않는다. 진짜 키에 FAKE 가 우연히 들어갈 일은 없다고 본다.
+# 시험 폴더 전체를 예외로 두지 않는다: 진짜 키를 시험에 붙여 넣으면 여전히 잡혀야 한다.
+# 예외 키워드·경로를 더 늘리지 않는다(CLAUDE.md 절대 규칙 3).
+
+title = "futures-risk-ops"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "synthetic test/doc values marked with FAKE"
+regexTarget = "secret"
+regexes = ['''FAKE''']
