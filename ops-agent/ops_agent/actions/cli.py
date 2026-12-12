@@ -1,0 +1,197 @@
+"""python -m ops_agent.actions <명령>
+
+  run [--once]                       실행기: 받은편지함·만료 청소를 돌린다(감사 로그를 쓰는 유일한 프로세스)
+  list                               요청과 상태(감사 로그 기준), 긴급 중단 여부
+  propose ACTION TARGET --reason R [--drill]
+                                     사람이 요청을 만든다(그래도 승인이 필요하다). --drill 이면 서버 dry-run
+  approve ID / reject ID             PC 에서 승인·거부(Slack 이 안 될 때). 실행기가 처리한다
+  stop [--reason R]                  긴급 중단. 바로 켜지고(파일), 실행기가 대기 요청을 취소한다
+  resume --confirm                   긴급 중단 해제(PC 에서만)
+  verify-audit [--file F] [--check-approvals] [--anchor SEQ:HASH12]
+                                     감사 로그 검증. 깨졌으면 종료 코드 1
+
+공통: --data-dir DIR(기본 %LOCALAPPDATA%\\margin-watch\\actions), --config FILE, --log-file FILE
+"""
+
+from __future__ import annotations
+
+import argparse
+import getpass
+import logging
+import sys
+import time
+from collections.abc import Callable
+from datetime import datetime, timezone
+from pathlib import Path
+
+from ops_agent.actions import audit as audit_mod
+from ops_agent.actions import config as config_mod
+from ops_agent.actions.audit import AuditError, AuditLog
+from ops_agent.actions.executor import Executor
+from ops_agent.actions.facts import read_facts
+from ops_agent.actions.model import ACTIONS, REQUEST_ID
+from ops_agent.actions.service import Daemon, LogNotifier
+from ops_agent.actions.store import Store, default_data_dir, state_of
+
+log = logging.getLogger("ops_agent.actions")
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def cli_user() -> str:
+    return getpass.getuser()
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="python -m ops_agent.actions", description="Approval-gated actions (U5)")
+    parser.add_argument("--data-dir", type=Path, default=None)
+    parser.add_argument("--config", type=Path, default=config_mod.DEFAULT_CONFIG)
+    parser.add_argument("--log-file", type=Path, default=None)
+    sub = parser.add_subparsers(dest="command", required=True)
+    run = sub.add_parser("run")
+    run.add_argument("--once", action="store_true")
+    sub.add_parser("list")
+    propose = sub.add_parser("propose")
+    propose.add_argument("action", choices=sorted({action for action, _ in ACTIONS}))
+    propose.add_argument("target", choices=sorted({target for _, target in ACTIONS}))
+    propose.add_argument("--reason", required=True)
+    propose.add_argument("--drill", action="store_true")
+    for name in ("approve", "reject"):
+        sub.add_parser(name).add_argument("request_id")
+    sub.add_parser("stop").add_argument("--reason", default="manual stop")
+    sub.add_parser("resume").add_argument("--confirm", action="store_true")
+    verify = sub.add_parser("verify-audit")
+    verify.add_argument("--file", type=Path, action="append", default=None)
+    verify.add_argument("--check-approvals", action="store_true")
+    verify.add_argument("--anchor", default=None)
+    return parser
+
+
+def _logging(log_file: Path | None) -> None:
+    handler: logging.Handler = logging.FileHandler(log_file, encoding="utf-8") if log_file else logging.StreamHandler()
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    root = logging.getLogger("ops_agent")
+    root.handlers[:] = [handler]
+    root.setLevel(logging.INFO)
+
+
+def verify_audit(store: Store, files: list[Path] | None, check_approvals: bool, anchor: str | None) -> int:
+    try:
+        paths = files if files else sorted(store.audit_dir.glob(audit_mod.FILE_GLOB))
+        lines = audit_mod.read_lines(paths)
+    except (AuditError, OSError) as error:
+        print(f"FAIL: {error}")
+        return 1
+    verdict = audit_mod.verify_lines(lines)
+    if not verdict.ok:
+        print(f"FAIL: audit chain broken at seq {verdict.bad_seq}: {verdict.reason}")
+        return 1
+    print(f"OK: {verdict.count} lines, last #{verdict.last_seq} {verdict.last_hash[:audit_mod.ANCHOR_CHARS]}")
+    code = 0
+    if check_approvals:
+        problems = audit_mod.check_approvals(lines)
+        executions = sum(1 for item in lines if item.get("event") == "executing")
+        print(f"executions: {executions}, without valid approval: {len(problems)}")
+        for problem in problems:
+            print(f"FAIL: {problem}")
+        code = 1 if problems else code
+    if anchor:
+        seq_text, _, prefix = anchor.partition(":")
+        if not seq_text.isdigit() or not prefix or not audit_mod.check_anchor(lines, int(seq_text), prefix):
+            print(f"FAIL: anchor {anchor} not found (log rewritten or truncated?)")
+            code = 1
+        else:
+            print(f"OK: anchor {anchor} matches")
+    return code
+
+
+def _list(store: Store) -> int:
+    try:
+        lines = audit_mod.read_lines(sorted(store.audit_dir.glob(audit_mod.FILE_GLOB)))
+    except AuditError as error:
+        print(f"FAIL: {error}")
+        return 1
+    print(f"kill switch: {'ON' if store.kill_engaged() else 'off'}")
+    for request_id in store.ids():
+        stored = store.load(request_id)
+        if stored is None:
+            continue
+        request = stored[0]
+        drill = " [drill]" if request.drill else ""
+        print(f"{request.id} {request.action} {request.target}{drill} state={state_of(lines, request.id)} "
+              f"expires={request.expires_at} origin={request.origin}")
+    return 0
+
+
+def build_daemon(cfg: config_mod.Config, store: Store, clock: Callable[[], datetime]) -> Daemon:
+    try:
+        audit = AuditLog(store.audit_dir, clock)
+    except AuditError:
+        # 체인이 깨졌으면 원인을 찾기 전까지 실행하지 않는다: 중단 상태로 시작
+        store.engage_kill("audit chain broken at start", "executor", clock())
+        raise
+    executor = Executor(cfg, store, audit, clock=clock, facts=read_facts, sleep=time.sleep)
+    return Daemon(cfg, store, audit, executor, LogNotifier(), clock=clock, facts=read_facts, cli_user=cli_user())
+
+
+def main(argv: list[str] | None = None, *, clock: Callable[[], datetime] = utc_now) -> int:
+    args = _parser().parse_args(argv)
+    _logging(args.log_file)
+    store = Store(args.data_dir or default_data_dir())
+    store.data_dir.mkdir(parents=True, exist_ok=True)
+    command = args.command
+
+    if command == "verify-audit":
+        return verify_audit(store, args.file, args.check_approvals, args.anchor)
+    if command == "list":
+        return _list(store)
+    if command == "stop":
+        # 실행기가 꺼져 있어도 바로 막히게 파일부터. 감사 줄과 대기 요청 취소는 실행기가 한다
+        store.engage_kill(args.reason, f"cli:{cli_user()}", clock())
+        store.put("stop", {"user": cli_user(), "reason": args.reason}, clock())
+        print("kill switch ON (the daemon records it and cancels pending requests)")
+        return 0
+    if command == "resume":
+        if not args.confirm:
+            print("refused: add --confirm to resume actions", file=sys.stderr)
+            return 2
+        store.put("resume", {"user": cli_user()}, clock())
+        print("resume requested (the daemon clears the kill switch)")
+        return 0
+    if command in ("approve", "reject"):
+        if not REQUEST_ID.fullmatch(args.request_id):
+            print("refused: request id is 8 lowercase hex characters", file=sys.stderr)
+            return 2
+        store.put(command, {"user": cli_user(), "request_id": args.request_id}, clock())
+        print(f"{command} queued for {args.request_id}")
+        return 0
+    if command == "propose":
+        proposal = {"action": args.action, "target": args.target, "why": args.reason, "drill": args.drill, "alerts": []}
+        store.put("proposal", {"origin": f"cli:{cli_user()}", "proposal": proposal}, clock())
+        print(f"proposal queued: {args.action} {args.target}{' (drill)' if args.drill else ''}")
+        return 0
+
+    cfg = config_mod.load(args.config)
+    try:
+        daemon = build_daemon(cfg, store, clock)
+    except AuditError as error:
+        log.error("audit chain is broken; kill switch engaged: %s", error)
+        return 1
+    daemon.audit.append("daemon_started", actor="executor")
+    log.info("actions daemon started: data=%s collector_actions=%s", store.data_dir, cfg.collector_actions_enabled)
+    last_sweep = 0.0
+    try:
+        while True:
+            daemon.process_inbox()
+            if time.monotonic() - last_sweep >= cfg.sweep_seconds or args.once:
+                daemon.sweep()
+                last_sweep = time.monotonic()
+            if args.once:
+                return 0
+            time.sleep(cfg.inbox_seconds)
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        daemon.audit.append("daemon_stopped", actor="executor")
