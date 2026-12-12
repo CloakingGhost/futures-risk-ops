@@ -103,12 +103,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Workflow rules (pinned actions and images, no secrets)
         run: bash .github/check-workflows.sh && bash .github/test-check-workflows.sh && bash .github/test-retry-on-429.sh && bash .github/release/test-release-scripts.sh
-      # 예약 작업용 ps1 은 리눅스에서 실행할 수 없어 문법만 본다(실행하지 않는다)
-      - name: PowerShell syntax (deploy/backup/*.ps1, parse only)
+      # 예약 작업용 ps1 은 리눅스에서 등록할 수 없어 문법만 본다(실행하지 않는다)
+      - name: PowerShell syntax (deploy/backup/*.ps1, ops-agent/*.ps1, parse only)
         shell: pwsh
         run: |
           $failed = 0
-          foreach ($f in Get-ChildItem deploy/backup/*.ps1) {
+          foreach ($f in Get-ChildItem deploy/backup/*.ps1, ops-agent/*.ps1) {
               $tokens = $null; $errors = $null
               [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tokens, [ref]$errors) | Out-Null
               if ($errors.Count -gt 0) {
@@ -119,6 +119,10 @@ jobs:
               }
           }
           if ($failed -gt 0) { exit 1 }
+      # 응답기 래퍼: .env 에서 SLACK_AI_WEBHOOK 한 줄만 넘기는지(가짜 uv, 합성값)
+      - name: Responder wrapper (ops-agent/test-run-responder.ps1)
+        shell: pwsh
+        run: ./ops-agent/test-run-responder.ps1
 
   secrets:
     runs-on: ubuntu-24.04

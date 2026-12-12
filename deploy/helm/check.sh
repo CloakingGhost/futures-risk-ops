@@ -148,8 +148,9 @@ if grep -E '^    resources:' "$tmp/rbac.yaml" | grep -qE 'secrets|configmaps|pod
     fail "ops-agent-rbac grants a forbidden resource"
 fi
 [ "$(grep -c 'services/proxy' <(grep '^    resources:' "$tmp/rbac.yaml"))" = 1 ] || fail "services/proxy must appear in exactly one rule"
-grep -A1 -xE '    resources: \["services/proxy"\]' "$tmp/rbac.yaml" | grep -qxF '    resourceNames: ["kube-prometheus-stack-prometheus:9090", "loki:3100"]' \
-    || fail "services/proxy is not limited to the Prometheus and Loki services"
+grep -A1 -xE '    resources: \["services/proxy"\]' "$tmp/rbac.yaml" \
+    | grep -qxF '    resourceNames: ["kube-prometheus-stack-prometheus:9090", "loki:3100", "kube-prometheus-stack-alertmanager:9093"]' \
+    || fail "services/proxy is not limited to the Prometheus, Loki and Alertmanager services"
 for opt in rules=x verbs=delete serviceAccountName=default namespace=kube-system; do
     if helm template ops-agent-rbac ops-agent-rbac --set "$opt" >/dev/null 2>&1; then fail "ops-agent-rbac accepted --set $opt"; fi
 done

@@ -14,6 +14,7 @@ KIS(한국투자증권) Open API로 **코스피200 선물·옵션 시세를 수�
    - 코드, `application.yml`·`*.properties`, 테스트, 문서, 커밋 메시지, 로그, 예외 메시지에 값을 쓰지 않는다. 기본값도 두지 않고, 없으면 시작 단계에서 분명한 오류로 실패한다.
    - `.env` 는 커밋하지 않는다(`.gitignore`). 필요하면 값이 없는 `.env.example` 만 둔다.
    - DB 계정(`POSTGRES_USER`, `POSTGRES_PASSWORD`)도 같은 방식으로 환경변수에서만 읽는다.
+   - 응답기(`ops-agent` 의 `ops_agent.responder`)의 Slack 웹훅도 환경변수 `SLACK_AI_WEBHOOK` 에서만 읽는다(2026-12-12 추가). 값은 `.env` 에 두고, 예약 작업 래퍼 `ops-agent/run-responder.ps1` 이 그 한 줄만 자기 프로세스 환경에 넣는다. 응답기는 `.env` 를 열지 않고, `claude`·MCP 서버에 이 값을 넘기지 않는다.
    - 시뮬레이터는 키가 필요 없다. 시뮬레이터를 쓸 때 실제 키를 넣지 않는다.
 3. **실제 시세 캡처를 저장소와 공개 게시물에 넣지 않는다.** KIS에서 실제로 받은 메시지·화면 캡처·덤프를 커밋, 테스트 리소스, 문서 예시, 이슈·PR 첨부, 블로그·영상으로 올리지 않는다. 테스트와 문서의 데이터는 `simulator` 가 만든 값이나 손으로 만든 합성값만 쓰고, 합성이라고 표시한다.
    - **비밀값 모양의 합성값(키·토큰·비밀번호·웹훅 등)에는 값 안에 대문자 `FAKE` 를 넣는다**(예: `token=FAKETOKEN01`, `KIS_APP_SECRET=FAKEVALUE77`). gitleaks 는 `.gitleaks.toml` 에서 `FAKE` 가 든 값만 예외로 둔다. 무작위처럼 보이는 합성값을 `FAKE` 없이 커밋하면 CI `secrets` 가 실패하고, 이력에 남아 다음 커밋으로 고쳐도 그 PR 은 계속 실패한다(2026-12-11 PR #35). 예외 키워드·경로를 더 늘리지 않는다([docs/ci.md](docs/ci.md) 'gitleaks 가 찾았을 때').
@@ -50,7 +51,7 @@ KIS(한국투자증권) Open API로 **코스피200 선물·옵션 시세를 수�
 | `risk` | 있음 | collector 가 쌓은 tick_trade 를 읽기만 한다(Flyway 끔). 단일 선물 가상 포지션의 손익·위탁/유지증거금·마진콜·마진콜 가격, 베이시스(KIS 체결 메시지 값), 거래일별 미결제약정. REST API 3개와 health, OpenAPI(127.0.0.1:8082, [docs/risk-api.md](docs/risk-api.md)) |
 
 | `deploy` | 있음 | 로컬 쿠버네티스(k3d)와 Helm 차트. `deploy/k3d`(cluster.yaml, up.sh, down.sh, `create-secrets.sh`: `.env` 에서 Secret 둘 만들기, `test-create-secrets.sh`), `deploy/helm/collector`(replicas 1 고정·Recreate·HPA 없음)·`risk`·`postgres`(StatefulSet+PVC, 계정은 Secret 이름만)·`pg-backup`(매일 06:30 pg_dump CronJob+PVC), `deploy/backup`(PC 로 꺼내기·예약 작업 등록·복원 연습 스크립트), `deploy/helm/check.sh`(차트 검사, create-secrets 테스트 포함). 클러스터에 앱을 올리는 순서는 [docs/deploy-k3d.md](docs/deploy-k3d.md). U3 부터 `deploy/argocd`(Argo CD core, AppProject 동기화 창, Application 7개, collector 만 수동 동기화)가 main 을 클러스터에 반영한다. helm 으로 직접 upgrade 하지 않는다([docs/deploy-argocd.md](docs/deploy-argocd.md)). 왜 k3d 인지는 [docs/adr/0001-local-cluster.md](docs/adr/0001-local-cluster.md) |
-| `ops-agent` | 있음 | Claude 가 운영 상태를 **읽기만** 하는 MCP 서버(Python 3.13, uv, Gradle 밖). `mw-prometheus`(질문 6개 고정, 자유 PromQL 없음), `mw-loki`(앱·레벨·포함 문자열·기간만, 최대 200줄, 로그 본문은 데이터로만 취급). `mw-k8s`(margin-watch 의 get·describe·logs·events 만, 쓰기·Secret·다른 네임스페이스 없음). 서버 목록은 루트 `.mcp.json`. kubectl 은 `ops_agent/kube.py` 한 곳에서 전용 읽기 계정을 흉내내어(`--as`) 부른다. 권한은 `deploy/helm/ops-agent-rbac`. 쓰기·Secret·주문 성격의 도구를 만들지 않는다. [ops-agent/README.md](ops-agent/README.md) |
+| `ops-agent` | 있음 | Claude 가 운영 상태를 **읽기만** 하는 MCP 서버(Python 3.13, uv, Gradle 밖). `mw-prometheus`(질문 6개 고정, 자유 PromQL 없음), `mw-loki`(앱·레벨·포함 문자열·기간만, 최대 200줄, 로그 본문은 데이터로만 취급). `mw-k8s`(margin-watch 의 get·describe·logs·events 만, 쓰기·Secret·다른 네임스페이스 없음). 서버 목록은 루트 `.mcp.json`. kubectl 은 `ops_agent/kube.py` 한 곳에서 전용 읽기 계정을 흉내내어(`--as`) 부른다. 권한은 `deploy/helm/ops-agent-rbac`. 쓰기·Secret·주문 성격의 도구를 만들지 않는다. 응답기(`ops_agent.responder`, U4)는 Alertmanager 의 울리는 알람을 읽어 `claude -p`(MCP 3종만, 쓰기 도구 없음)로 조사하고, 근거를 확인한 보고를 Slack #alerts 에 올린다. 예약 작업 `mw-responder`(`ops-agent/register-responder-task.ps1`)로 돈다. [ops-agent/README.md](ops-agent/README.md) |
 
 ```
 ./gradlew test                       # 전체 테스트 (커밋 전 필수)

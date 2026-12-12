@@ -28,7 +28,8 @@ case "$*" in
         if [ -e "$d/body.json" ]; then
             echo x >> "$d/polls"
             p="$(wc -l < "$d/polls")"
-            n=108; [ "$p" -lt 2 ] || n=$((100 + ${FAKE_FINAL:-16}))
+            final="${FAKE_FINAL:-16}"
+            n=$((100 + final / 2)); [ "$p" -lt 2 ] || n=$((100 + final))
             f="${FAKE_FAILED:-0}"
         fi
         echo "alertmanager_notifications_total{integration=\"slack\"} $n"
@@ -101,6 +102,35 @@ check "nothing sent" not_sent
 new_case "a real alert is firing -> nothing is sent"
 export FAKE_ACTIVE=CollectorMissingVolume
 run --send
+check "exit 1" is "$RC" 1
+check "nothing sent" not_sent
+
+new_case "--only: just that one alert, +2 passes"
+export FAKE_FINAL=2
+run --send --only DbConnectionsHigh
+check "exit 0" is "$RC" 0
+check "only that name" is "$(grep -o alertname= "$FAKE_DIR/body.json" | wc -l | tr -d ' ')" 1
+check "it is the named one" grep -qE "alert add alertname=DbConnectionsHigh job=drill severity=warning " "$FAKE_DIR/body.json"
+check "says +2" grep -q 'OK: +2 sent, 0 failed' "$OUT"
+
+new_case "--only: +16 is too many for one alert -> fails"
+export FAKE_FINAL=16
+run --send --only PodRestartingRepeatedly
+check "exit 1" is "$RC" 1
+check "expects +2" grep -q 'expected +2 notifications' "$OUT"
+
+new_case "--only: unknown or odd names are refused before anything is sent"
+for bad in Watchdog "Db;rm" ""; do
+    run --send --only "$bad"
+    check "refused: '$bad'" is "$RC" 1
+    check "nothing sent: '$bad'" not_sent
+done
+run --send --only
+check "missing value: exit 1" is "$RC" 1
+
+new_case "--only: another rule is really firing -> nothing is sent"
+export FAKE_ACTIVE=CollectorMissingVolume
+run --send --only DbConnectionsHigh
 check "exit 1" is "$RC" 1
 check "nothing sent" not_sent
 
