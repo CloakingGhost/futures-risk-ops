@@ -99,15 +99,18 @@ if [ "$SEND" != 1 ]; then
     exit 0
 fi
 
+starts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 ends="$(date -u -d '+2 minutes' +%Y-%m-%dT%H:%M:%SZ)"
+# 시작 시각도 넣는다. 끝 시각만 주면 Alertmanager 가 startsAt 을 endsAt 으로 채워(시작이 2분 뒤로 기록된다)
+# 응답기의 게시 지연·첫 보고 시간 계산이 틀어진다(2026-12-12 U4 S8 첫 시험에서 확인)
 # 파드 안 amtool 로 넣는다. `kubectl create --raw` 는 Content-Type 을 붙이지 않아 Alertmanager 가 415 로 거절했다(2026-12-01 확인).
 # 이름과 심각도는 영문·숫자뿐이어야 한다(스크립트에 그대로 들어간다)
 {
     echo 'set -e'
     while read -r name severity; do
         [[ "$name $severity" =~ ^[A-Za-z0-9]+\ [a-z]+$ ]] || die "unexpected alert name or severity in $RULES"
-        printf "amtool --alertmanager.url=http://127.0.0.1:9093 --no-version-check alert add alertname=%s job=drill severity=%s --end=%s --annotation='summary=\"[시험] %s\"' --annotation='description=\"알람 전달 시험이다. 실제 장애가 아니며 몇 분 뒤 해소 알림이 온다.\"'\n" \
-            "$name" "$severity" "$ends" "$name"
+        printf "amtool --alertmanager.url=http://127.0.0.1:9093 --no-version-check alert add alertname=%s job=drill severity=%s --start=%s --end=%s --annotation='summary=\"[시험] %s\"' --annotation='description=\"알람 전달 시험이다. 실제 장애가 아니며 몇 분 뒤 해소 알림이 온다.\"'\n" \
+            "$name" "$severity" "$starts" "$ends" "$name"
     done < "$tmp/send-list.txt"
 } > "$tmp/send.sh"
 echo "== sending $COUNT drill alert(s) at $(TZ=KST-9 date '+%Y-%m-%d %H:%M:%S') KST"

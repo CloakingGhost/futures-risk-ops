@@ -155,13 +155,14 @@ Alertmanager(15초마다 GET) → 응답기 → claude -p (MCP 7개 도구만) �
 powershell -ExecutionPolicy Bypass -File ops-agent\register-responder-task.ps1 -WhatIf       # 무엇을 할지만
 powershell -ExecutionPolicy Bypass -File ops-agent\register-responder-task.ps1               # 로그온 때 시작, 꺼지면 1분 뒤 다시(3번까지)
 Start-ScheduledTask -TaskName mw-responder                                                   # 지금 켜기
-Stop-ScheduledTask -TaskName mw-responder                                                    # 멈추기(개발 중 한도를 아낄 때)
+powershell -ExecutionPolicy Bypass -File ops-agent\register-responder-task.ps1 -Stop         # 멈추기(개발 중 한도를 아낄 때). Stop-ScheduledTask 만 쓰면 uv·python 이 남는다
 powershell -ExecutionPolicy Bypass -File ops-agent\register-responder-task.ps1 -Unregister   # 지우기(기록은 남긴다)
 ```
 
 예약 작업은 `run-responder.ps1` 을 실행한다. 이 래퍼는 `.env` 에서 **`SLACK_AI_WEBHOOK=` 줄 하나만** 읽어 자기 프로세스 환경에 넣고(사용자·시스템 환경변수에 저장하지 않음, 출력하지 않음),
 응답기를 별도 가상환경(`%LOCALAPPDATA%\margin-watch\responder\venv`)에서 띄운다. 그래서 응답기가 도는 동안에도 `./ops-agent/check.sh` 가 `ops-agent/.venv` 를 다시 설치할 수 있다.
-줄이 없거나, 비었거나, 두 번 있으면 응답기를 띄우지 않고 `responder.log` 에 이유만 남긴다. 래퍼 시험: `pwsh -NoProfile -File ops-agent/test-run-responder.ps1`(CI `scripts` 잡도 돌린다).
+줄이 없거나, 비었거나, 두 번 있으면 응답기를 띄우지 않고 `responder.log` 에 이유만 남긴다.
+띄우기 직전에 같은 기록 폴더로 도는 이전 응답기(uv·python 트리)를 끝내므로 다시 시작하면 교체가 된다. `Stop-ScheduledTask` 는 래퍼만 끝내고 그 밑을 남기기 때문이다(2026-12-12 확인). 래퍼 시험: `pwsh -NoProfile -File ops-agent/test-run-responder.ps1`(CI `scripts` 잡도 돌린다).
 
 ### 보고 읽는 법
 
