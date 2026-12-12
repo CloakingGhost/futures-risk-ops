@@ -66,6 +66,46 @@ foreach ($case in @(
     Check 'the reason is in the log' ($r.Log -match 'ERROR ')
 }
 
+# 이전 응답기 끝내기: 명령줄에 모듈 이름과 같은 로그 경로가 든 가짜 프로세스를 띄워 둔다
+$shell = (Get-Process -Id $PID).Path
+function Start-FakeResponder([string]$logPath) {
+    $command = "Start-Sleep -Seconds 120 # ops_agent.responder --log-file $logPath"
+    return Start-Process -FilePath $shell -ArgumentList @('-NoProfile', '-Command', "`"$command`"") -PassThru
+}
+function Wait-Exit($process) { return $process.WaitForExit(20000) }
+
+Write-Host "== -Stop: ends a previous responder of the same data dir, leaves others alone"
+$dir = Join-Path $root 'stop'
+$data = Join-Path $dir 'data'
+New-Item -ItemType Directory -Force -Path $data | Out-Null
+$mine = Start-FakeResponder (Join-Path $data 'responder.log')
+$other = Start-FakeResponder (Join-Path $root 'elsewhere/responder.log')
+Start-Sleep -Seconds 2
+& $wrapper -Stop -DataDir $data -UvPath $fakeUv 2>&1 | Out-Null
+Check 'exit 0' ($LASTEXITCODE -eq 0)
+Check 'the same data dir responder was stopped' (Wait-Exit $mine)
+Check 'a responder of another data dir keeps running' (-not $other.HasExited)
+Check 'the stop is logged' ((Get-Content -LiteralPath (Join-Path $data 'responder.log') -Raw) -match 'INFO stopped previous responder')
+Stop-Process -Id $other.Id -Force -ErrorAction SilentlyContinue
+
+Write-Host "== start: replaces a previous responder, but a refused start leaves it running"
+$dir = Join-Path $root 'replace'
+$data = Join-Path $dir 'data'
+New-Item -ItemType Directory -Force -Path $data | Out-Null
+$envFile = Join-Path $dir '.env'
+Set-Content -LiteralPath $envFile -Value 'SLACK_AI_WEBHOOK=' -Encoding UTF8
+$old = Start-FakeResponder (Join-Path $data 'responder.log')
+Start-Sleep -Seconds 2
+$env:FAKE_RECORD = Join-Path $dir 'record.json'
+& $wrapper -EnvFile $envFile -DataDir $data -UvPath $fakeUv 2>&1 | Out-Null
+Check 'refused: exit 2' ($LASTEXITCODE -eq 2)
+Check 'refused: the old responder still runs' (-not $old.HasExited)
+Set-Content -LiteralPath $envFile -Value "SLACK_AI_WEBHOOK=$synthetic" -Encoding UTF8
+& $wrapper -EnvFile $envFile -DataDir $data -UvPath $fakeUv -ResponderArgs '--once' 2>&1 | Out-Null
+Check 'started: exit 0' ($LASTEXITCODE -eq 0)
+Check 'started: the old responder was stopped first' (Wait-Exit $old)
+Check 'started: the new one ran' (Test-Path -LiteralPath $env:FAKE_RECORD)
+
 Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item Env:SLACK_AI_WEBHOOK, Env:UV_PROJECT_ENVIRONMENT, Env:FAKE_RECORD, Env:FAKE_EXPECTED -ErrorAction SilentlyContinue
 if ($failed -gt 0) { Write-Output "FAILED: $failed check(s)"; exit 1 }

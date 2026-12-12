@@ -67,11 +67,13 @@ run --send
 check "exit 0" is "$RC" 0
 for name in CollectorNoTradeInSession CollectorIngestLatencyP95High CollectorReconnectsFrequent CollectorMissingVolume \
     CollectorDailyCloseStale NodeDiskUsageHigh DbConnectionsHigh PodRestartingRepeatedly; do
-    check "$name" grep -qE "alert add alertname=$name job=drill severity=(critical|warning) --end=[0-9T:-]+Z --annotation='summary=.\[시험\] $name.'" "$FAKE_DIR/body.json"
+    check "$name" grep -qE "alert add alertname=$name job=drill severity=(critical|warning) --start=[0-9T:-]+Z --end=[0-9T:-]+Z --annotation='summary=.\[시험\] $name.'" "$FAKE_DIR/body.json"
 done
 check "the script that runs in the pod is valid sh" sh -n "$FAKE_DIR/body.json"
 check "exactly 8" is "$(grep -o alertname= "$FAKE_DIR/body.json" | wc -l | tr -d ' ')" 8
 check "8 end times" is "$(grep -oE -- '--end=[0-9T:-]+Z' "$FAKE_DIR/body.json" | wc -l | tr -d ' ')" 8
+check "8 start times (else Alertmanager sets startsAt=endsAt)" is "$(grep -oE -- '--start=[0-9T:-]+Z' "$FAKE_DIR/body.json" | wc -l | tr -d ' ')" 8
+check "start is before end" awk '/alert add/ {s = ""; e = ""; for (i = 1; i <= NF; i++) { if ($i ~ /^--start=/) s = substr($i, 9); if ($i ~ /^--end=/) e = substr($i, 7) } if (s == "" || !(s < e)) bad = 1} END {exit bad}' "$FAKE_DIR/body.json"
 check "two critical rules" is "$(grep -o 'severity=critical' "$FAKE_DIR/body.json" | wc -l | tr -d ' ')" 2
 check "email counter is ignored" grep -q 'sent +16, failed +0' "$OUT"
 
