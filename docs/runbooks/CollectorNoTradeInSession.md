@@ -28,7 +28,7 @@ $K -n margin-watch logs deploy/collector --since=30m | grep -v 'ingest stats' | 
 
 1. `collector_ws_state` 가 `BACKOFF` 면 재접속을 되풀이하는 중이다. 인터넷·VPN 을 확인하고 기다린다(지수 백오프라 저절로 붙는다).
 2. `SUBSCRIBED` 인데 체결이 없으면 시장이 실제로 멈췄는지 본다(서킷브레이커, 임시 휴장, 특수 개장). 멈춘 것이면 기록만 한다. 특수 개장·휴장이 `config/session-calendar.yaml` 에 없으면 더한다.
-3. 시장은 움직이는데 10분 넘게 체결이 없으면 collector 를 다시 띄운다: `$K -n margin-watch rollout restart deploy/collector`(미확인). **접근 토큰 발급이 늘 수 있으므로 한 번만 한다.** 수집이 이미 멈춘 상태라 장중에도 잃을 것이 없다.
+3. 시장은 움직이는데 10분 넘게 체결이 없으면 collector 를 다시 띄운다: `$K -n margin-watch rollout restart deploy/collector`(미확인). **접근 토큰 발급이 늘 수 있으므로 한 번만 한다.** 수집이 이미 멈춘 상태라 장중에도 잃을 것이 없다. 조치 실행기가 켜져 있으면 `#approvals` 의 승인 버튼으로도 할 수 있다(collector 조치가 켜진 뒤, [README](README.md) 'AI 제안 조치 승인').
 
 ## 되돌리기
 

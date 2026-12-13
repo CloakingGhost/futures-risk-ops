@@ -127,7 +127,7 @@ claude --tools "" --strict-mcp-config --mcp-config /tmp/fake.mcp.json
 ## 응답기 (U4)
 
 Alertmanager 에서 마진워치 알람 8개가 울리면, Claude 가 위 MCP 도구만으로 조사하게 하고 그 보고를 Slack `#alerts` 에 덧붙인다.
-**AI 보고는 참고다. 기준은 런북이다.** 조치(재시작 등)는 하지 않는다(U5 범위).
+**AI 보고는 참고다. 기준은 런북이다.** 응답기는 조치(재시작 등)를 하지 않고, 런북 조치 하나를 **제안**만 한다. 실행은 아래 조치 실행기가 사람의 승인을 받아서 한다(U5).
 
 ```
 Alertmanager(15초마다 GET) → 응답기 → claude -p (MCP 7개 도구만) → 근거 대조 → Slack #alerts '[AI 분석] …'
@@ -172,6 +172,60 @@ powershell -ExecutionPolicy Bypass -File ops-agent\register-responder-task.ps1 -
 - 한 줄 안내: `AI 조사 생략(상한…·늦어서…·대기 초과)`, `AI 조사 실패(한도)`, `AI 분석 실패: <이유>`. 이때는 런북만 본다.
 - 원래 알람(Alertmanager)이 먼저 가고, AI 보고는 알람 시작 뒤 35초가 지나야 올라간다.
 
+## 조치 실행기 (U5)
+
+응답기의 제안이나 사람의 요청을 **사람이 승인했을 때만** 실행하고, 모든 단계를 해시 체인 감사 로그에 남긴다. 모델(claude)은 실행기에 닿지 못한다.
+구조와 흐름 그림은 저장소 밖 문서에 있다(그림 페이지, U5 계획).
+
+```
+응답기 제안(거른 것) ─┐                                   ┌→ #approvals 승인 메시지 ─ 사람 클릭(Socket Mode) ─┐
+PC CLI propose ──────┴→ inbox → 실행기(mw-actions) ────┤                                                 ├→ 다시 확인 → kubectl(쓰기 계정) → 사후 확인
+                                                        └→ PC CLI approve/reject ─────────────────────────┘
+```
+
+| 항목 | 내용 |
+|---|---|
+| 허용 조치 | risk 재시작, collector 재시작, collector 멈춤(레플리카 0), collector 되살림(레플리카 1). 그 밖은 kubectl 을 부르기 전에 거절. **늘리려면 사용자 결정**(`ops_agent/actions/model.py`) |
+| AI 제안 | 알람 → 조치 대응표 안만: `CollectorNoTradeInSession`→collector 재시작, `DbConnectionsHigh`→risk 재시작, `PodRestartingRepeatedly`(collector)→collector 멈춤. 근거 대조에서 살아남은 원인 후보를 가리켜야 한다. 되살림은 사람만 |
+| 승인 | Slack `#approvals` 버튼(승인·거부·긴급 중단) 또는 PC CLI. Slack 클릭은 승인자 멤버 ID·승인 채널·우리 봇이 올린 메시지·실행기가 그 요청을 올린 메시지(ts)일 때만 인정. 요청은 10분 뒤 만료, 한 번만 |
+| 실행 직전 다시 확인 | 감사 로그를 파일에서 다시 읽어 승인 줄·요청 해시·한 번만·긴급 중단·만료, 그리고 가드 |
+| 가드(`actions.yaml`) | 하루 5회, risk 재시작 3회·10분 간격. **collector 조치는 `collector_actions_enabled: false` 로 시작**(주말 실제 실행 확인 뒤 켬). 세션 중 collector 재시작은 수집이 이미 멈췄을 때만, 종가 단일가·평일 15:55~16:10 금지, collector 띄우기 하루 1회(KIS 접근토큰 발급 여유), 지금 값을 못 읽으면 거절 |
+| 쓰기 권한 | `deploy/helm/ops-agent-rbac/templates/operator.yaml`: margin-watch 의 deployments risk·collector `get`·`patch`, deployments/scale collector `patch` 뿐. 실행기가 `--as` 로 흉내낸다(토큰 없음) |
+| 시험 요청 | `--drill` 또는 시험 알람에서 나온 제안은 `--dry-run=server` 로만(클러스터 안 바뀜) |
+| 감사 로그 | `%LOCALAPPDATA%\margin-watch\actions\audit-YYYY-MM.jsonl`. 줄마다 앞 줄 해시. Slack 결과 줄에 `감사 #순번 해시12`(PC 밖 고정점) |
+| 비밀값 | `.env` 의 `SLACK_APP_TOKEN`·`SLACK_BOT_TOKEN`·`SLACK_APPROVALS_CHANNEL`·`SLACK_MEMBER_ID` 네 줄만 래퍼가 넘긴다. 값은 출력·기록하지 않는다 |
+
+### 켜기 (사용자가 한 번)
+
+1. Slack 앱(기존 `margin-watch-alerts`)에 Socket Mode·Interactivity·봇 권한 `chat:write` 를 켜고, 앱을 `#approvals` 에 초대한다. `.env` 에 위 네 줄을 넣는다.
+2. 연결 확인(합성 메시지 1건, 버튼 한 번 누르기): `cd ops-agent && uv run --frozen python -m ops_agent.actions slack-check` (환경변수 네 개가 있어야 한다).
+3. 쓰기 권한이 반영돼 있는지: `./ops-agent/smoke.sh --rbac-only` 의 `operator allowed` 가 모두 `yes`, `operator refused` 가 모두 `no`.
+4. 예약 작업 등록(원 체크아웃에서):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File ops-agent\register-actions-task.ps1 -WhatIf
+powershell -ExecutionPolicy Bypass -File ops-agent\register-actions-task.ps1
+Start-ScheduledTask -TaskName mw-actions
+powershell -ExecutionPolicy Bypass -File ops-agent\register-actions-task.ps1 -Stop
+powershell -ExecutionPolicy Bypass -File ops-agent\register-actions-task.ps1 -Unregister   # 감사 로그는 남긴다
+```
+
+### 명령 (PC)
+
+```
+uv run --frozen python -m ops_agent.actions list                                  # 요청과 상태, 긴급 중단 여부
+uv run --frozen python -m ops_agent.actions propose restart risk --reason "..."   # 사람이 요청(그래도 승인 필요). --drill 이면 dry-run
+uv run --frozen python -m ops_agent.actions approve <ID> | reject <ID>            # Slack 이 안 될 때
+uv run --frozen python -m ops_agent.actions stop --reason "..."                   # 긴급 중단(바로 켜짐, 대기 요청 취소)
+uv run --frozen python -m ops_agent.actions resume --confirm                      # 긴급 중단 해제(PC 에서만)
+uv run --frozen python -m ops_agent.actions verify-audit --check-approvals [--anchor 순번:해시12]
+```
+
+### 단단한 중단
+
+긴급 중단(`stop`)이 실행기 안의 스위치라면, 권한 자체를 빼는 방법은 `deploy/helm/ops-agent-rbac/values.yaml` 의 `operator.enabled: false` PR 이다.
+급하면 먼저 `kubectl --context k3d-margin-watch -n margin-watch delete rolebinding ops-agent-operator`(관리자). Argo CD 는 selfHeal 을 끄고 있어 바로 되살리지 않지만 다음 반영 때 되살리므로 PR 도 함께 낸다.
+
 ## 한계
 
 - 이 경계는 **MCP 도구만** 막는다. 같은 Claude Code 세션의 Bash 는 여전히 관리자 kubectl 을 쓴다. 조사를 도구로만 시키려면 `claude --tools "" --strict-mcp-config --mcp-config <설정>` 으로 연다.
@@ -184,3 +238,7 @@ powershell -ExecutionPolicy Bypass -File ops-agent\register-responder-task.ps1 -
 - 응답기의 조사는 개발에 쓰는 Claude 구독 한도를 나눠 쓴다. 한도에 걸리면 `AI 조사 실패(한도)` 한 줄만 올린다.
 - 한도·인증 실패 때 `claude -p` 가 내는 출력의 모양은 실제로 본 적이 없다(가정, 합성 시험만).
 - `claude -p` 가 띄우는 MCP 서버가 래퍼의 별도 가상환경(`UV_PROJECT_ENVIRONMENT`)을 물려받는다고 가정한다. 예약 작업으로 처음 켤 때(U4 S6) 확인한다.
+- 쓰기 계정의 RBAC 는 patch 의 **내용**을 막지 못한다(이미지도 바꿀 수 있는 권한). 내용은 `kube.py` 의 고정 모양과 실행기 가드가 막는다. 그 계정을 흉내낼 수 있는 것은 PC 관리자 kubeconfig 뿐이고, 모델에는 셸이 없다.
+- 감사 로그 체인은 중간 변조를 잡지만 끝을 잘라 내거나 통째로 다시 쓴 것은 Slack 고정점과 대조해야 잡힌다. Slack 이 꺼져 있던 동안의 실행은 고정점이 없다.
+- 실행기가 kubectl 을 부른 뒤 결과를 적기 전에 죽으면 그 요청은 `executing` 에서 멈추고 다시 실행하지 않는다. 클러스터 상태는 런북으로 확인한다.
+- 접근 토큰 재발급 여부는 collector 파드 시작 시각으로 추정한다(KIS 의 '6시간 안 재요청은 같은 토큰' 기준, 가정).

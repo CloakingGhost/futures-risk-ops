@@ -123,6 +123,10 @@ jobs:
       - name: Responder wrapper (ops-agent/test-run-responder.ps1)
         shell: pwsh
         run: ./ops-agent/test-run-responder.ps1
+      # 실행기 래퍼(U5): .env 에서 Slack 네 줄만 넘기는지(가짜 uv, 합성값)
+      - name: Actions wrapper (ops-agent/test-run-actions.ps1)
+        shell: pwsh
+        run: ./ops-agent/test-run-actions.ps1
 
   secrets:
     runs-on: ubuntu-24.04
