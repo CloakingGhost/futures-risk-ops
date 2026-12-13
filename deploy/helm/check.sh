@@ -11,8 +11,9 @@
 #   postgres   StatefulSet replicas 1(values 로 바꿀 수 없음), serviceName·Service 이름 postgres:5432, PVC 템플릿 data, 이미지 postgres:16,
 #              exec pg_isready probe, DB 계정은 secretKeyRef 만(비밀번호 값을 넘기면 거절)
 #   pg-backup  CronJob 06:30 Asia/Seoul·놓친 실행 12시간·Forbid, PVC 는 차트를 내려도 남음, 계정은 secretKeyRef 만, 백업 스크립트 시험
-#   ops-agent-rbac  ServiceAccount·Role·RoleBinding 만, 동사는 get·list 만, Secret·ConfigMap·exec·portforward 없음,
-#              services/proxy 는 Prometheus·Loki 두 이름만, values 로 바꿀 수 없음
+#   ops-agent-rbac  ServiceAccount·Role·RoleBinding 만, 읽기 계정(rbac.yaml)은 get·list 만, Secret·ConfigMap·exec·portforward 없음,
+#              services/proxy 는 Prometheus·Loki·Alertmanager 세 이름만, values 로 바꿀 수 없음(operator.enabled 하나만).
+#              쓰기 계정(operator.yaml, U5)은 margin-watch 의 두 규칙이 줄 그대로일 때만 통과, operator.enabled=false 면 사라짐
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -134,11 +135,16 @@ done
 
 echo "== ops-agent-rbac: read-only, no secrets, no cluster-wide rights"
 helm lint ops-agent-rbac
-helm template ops-agent-rbac ops-agent-rbac -n margin-watch > "$tmp/rbac.yaml"
+# 읽기 계정 검사는 rbac.yaml 만 본다. 쓰기 계정(operator.yaml)은 아래에서 따로 줄 그대로 본다
+helm template ops-agent-rbac ops-agent-rbac -n margin-watch --show-only templates/rbac.yaml > "$tmp/rbac.yaml"
+helm template ops-agent-rbac ops-agent-rbac -n margin-watch > "$tmp/rbac-all.yaml"
 if grep -E '^kind:' "$tmp/rbac.yaml" | grep -qvxE 'kind: (ServiceAccount|Role|RoleBinding)'; then
     fail "ops-agent-rbac renders something other than ServiceAccount, Role, RoleBinding"
 fi
-if grep -v '^ *#' "$tmp/rbac.yaml" | grep -q 'ClusterRole'; then fail "ops-agent-rbac must not use ClusterRole"; fi
+if grep -E '^kind:' "$tmp/rbac-all.yaml" | grep -qvxE 'kind: (ServiceAccount|Role|RoleBinding)'; then
+    fail "ops-agent-rbac renders something other than ServiceAccount, Role, RoleBinding"
+fi
+if grep -v '^ *#' "$tmp/rbac-all.yaml" | grep -q 'ClusterRole'; then fail "ops-agent-rbac must not use ClusterRole"; fi
 # 규칙은 한 줄 목록 형식만 받는다. 줄 모양이 다르면(블록 목록 등) 검사를 못 하므로 실패로 본다
 rules="$(grep -c '^  - apiGroups: \[' "$tmp/rbac.yaml")"
 [ "$(grep -cxE '    verbs: \["get"(, "list")?\]' "$tmp/rbac.yaml")" = "$rules" ] || fail "ops-agent-rbac has a verb other than get/list"
@@ -151,9 +157,32 @@ fi
 grep -A1 -xE '    resources: \["services/proxy"\]' "$tmp/rbac.yaml" \
     | grep -qxF '    resourceNames: ["kube-prometheus-stack-prometheus:9090", "loki:3100", "kube-prometheus-stack-alertmanager:9093"]' \
     || fail "services/proxy is not limited to the Prometheus, Loki and Alertmanager services"
-for opt in rules=x verbs=delete serviceAccountName=default namespace=kube-system; do
+for opt in rules=x verbs=delete serviceAccountName=default namespace=kube-system operator.verbs=delete operator.enabled=yes; do
     if helm template ops-agent-rbac ops-agent-rbac --set "$opt" >/dev/null 2>&1; then fail "ops-agent-rbac accepted --set $opt"; fi
 done
+
+echo "== ops-agent-rbac: operator (U5 write account) has exactly two fixed rules"
+helm template ops-agent-rbac ops-agent-rbac -n margin-watch --show-only templates/operator.yaml > "$tmp/operator.yaml"
+# 주석을 뺀 렌더링이 아래 기대 모양과 줄 그대로 같아야 한다(동사·자원·이름을 하나라도 더하면 실패)
+expected_rules='rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["risk", "collector"]
+    verbs: ["get", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale"]
+    resourceNames: ["collector"]
+    verbs: ["patch"]'
+got_rules="$(awk '/^rules:/{p=1} /^---/{p=0} p' "$tmp/operator.yaml" | sed '/^ *$/d')"
+[ "$got_rules" = "$expected_rules" ] || fail "operator Role rules differ from the two fixed rules"
+[ "$(grep -c '^  namespace: margin-watch$' "$tmp/operator.yaml")" = 3 ] || fail "operator objects must all be in margin-watch"
+grep -qx 'automountServiceAccountToken: false' "$tmp/operator.yaml" || fail "operator account must not mount a token"
+[ "$(grep -c '^    resourceNames:' "$tmp/operator.yaml")" = 2 ] || fail "every operator rule must name its targets"
+if helm template ops-agent-rbac ops-agent-rbac --set operator.enabled=false | grep -q 'ops-agent-operator'; then
+    fail "operator.enabled=false still renders the write account"
+fi
+helm template ops-agent-rbac ops-agent-rbac --set operator.enabled=false | grep -q 'name: ops-agent-reader' \
+    || fail "operator.enabled=false must keep the read account"
 
 echo "== secrets are only referenced, never written (absolute rule 2)"
 # 키·DB 계정 환경변수 바로 다음 줄이 'value:' 이면 값을 직접 쓴 것이다. 'valueFrom:'(secretKeyRef)여야 한다

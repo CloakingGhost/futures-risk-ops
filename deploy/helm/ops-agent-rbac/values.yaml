@@ -1,1 +1,5 @@
-# 바꿀 수 있는 값이 없다. 권한은 templates/ 에 고정한다(values.schema.json 이 모든 값을 거절한다).
+# 권한은 templates/ 에 고정한다. 바꿀 수 있는 값은 쓰기 계정을 켜고 끄는 operator.enabled 하나뿐이다
+# (values.schema.json 이 그 밖의 값을 모두 거절한다).
+operator:
+  # 조치 실행기(U5)의 쓰기 계정 ops-agent-operator. false 로 바꾸는 PR 이 '단단한 중단'이다(templates/operator.yaml)
+  enabled: true

@@ -1,0 +1,68 @@
+# 조치 실행기(run-actions.ps1)를 Windows 예약 작업 mw-actions 로 등록하거나 지운다. 사용자가 한 번 실행한다(관리자 권한 필요 없음).
+#
+#   powershell -ExecutionPolicy Bypass -File ops-agent\register-actions-task.ps1 [-WhatIf]
+#   powershell -ExecutionPolicy Bypass -File ops-agent\register-actions-task.ps1 -Stop         # 멈추기(다음 로그온이나 Start-ScheduledTask 까지)
+#   powershell -ExecutionPolicy Bypass -File ops-agent\register-actions-task.ps1 -Unregister
+#
+# 로그온할 때 시작해 계속 돈다(Slack 버튼·받은편지함을 1초마다, 만료를 15초마다 본다). 끝나면 1분 간격으로 3번까지 다시 시작한다.
+# 지금 로그인한 사용자로, 로그인해 있을 때만 돈다(암호를 저장하지 않는다). 그 사용자의 kubeconfig 로 쓰기 계정을 흉내낸다.
+# 조치를 멈추려면 이 작업을 멈추기보다 긴급 중단을 쓴다: python -m ops_agent.actions stop (또는 Slack '긴급 중단' 버튼).
+# 상태: Get-ScheduledTask -TaskName mw-actions | Get-ScheduledTaskInfo
+# 데이터·로그: %LOCALAPPDATA%\margin-watch\actions\(actions.log, audit-YYYY-MM.jsonl, requests\, inbox\, KILL)
+[CmdletBinding(SupportsShouldProcess = $true)]
+param(
+    [switch]$Unregister,
+    [switch]$Stop,
+    [string]$TaskName = "mw-actions"
+)
+$ErrorActionPreference = 'Stop'
+$wrapper = Join-Path $PSScriptRoot 'run-actions.ps1'
+
+function Stop-Actions {
+    if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
+        Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    }
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $wrapper -Stop
+}
+
+if ($Stop) {
+    if ($PSCmdlet.ShouldProcess($TaskName, "stop task and actions daemon processes")) {
+        Stop-Actions
+        Write-Output "stopped: $TaskName (start again with: Start-ScheduledTask -TaskName $TaskName)"
+    }
+    exit 0
+}
+
+if ($Unregister) {
+    if (-not (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue)) {
+        Write-Output "not registered: $TaskName"
+        exit 0
+    }
+    if ($PSCmdlet.ShouldProcess($TaskName, "stop and unregister task")) {
+        Stop-Actions
+        Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
+        Write-Output "unregistered: $TaskName (audit log and requests were kept)"
+    }
+    exit 0
+}
+
+if (-not (Test-Path -LiteralPath $wrapper)) { throw "run-actions.ps1 not found next to this script" }
+# worktree 는 지워질 수 있으므로 거기서 등록하지 않는다
+if ($wrapper -match '\\\.claude\\worktrees\\') { throw "run this from the main checkout, not from a worktree" }
+$envFile = Join-Path (Split-Path $PSScriptRoot -Parent) '.env'
+if (-not (Test-Path -LiteralPath $envFile -PathType Leaf)) { throw ".env not found next to ops-agent (SLACK_APP_TOKEN etc. go there)" }
+Get-Command uv -ErrorAction Stop | Out-Null
+Get-Command kubectl -ErrorAction Stop | Out-Null
+
+$user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+$arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}"' -f $wrapper
+$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arguments -WorkingDirectory $PSScriptRoot
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+$principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) `
+    -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+if ($PSCmdlet.ShouldProcess($TaskName, "register at-logon task for $user")) {
+    Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings `
+        -Description 'margin-watch action executor: runs only human-approved restarts/scales (Slack #approvals or CLI) with a hash-chained audit log' -Force | Out-Null
+    Write-Output "registered: $TaskName (at logon of $user; start now with: Start-ScheduledTask -TaskName $TaskName)"
+}

@@ -23,7 +23,7 @@ $K -n margin-watch logs deploy/risk --since=30m | grep -E 'WARN|ERROR' | tail -2
 
 1. 어느 앱인지(job) 본다. risk 면 무거운 조회를 되풀이하는 화면·스크립트를 끈다.
 2. 오래 열려 있는 psql(수동 접속)이 잠금을 잡고 있으면 그 창을 닫는다.
-3. risk 를 다시 띄우는 것은 수집에 영향이 없다: `$K -n margin-watch rollout restart deploy/risk`(미확인). collector 는 장 닫힌 시간에만 다시 띄운다.
+3. risk 를 다시 띄우는 것은 수집에 영향이 없다: `$K -n margin-watch rollout restart deploy/risk`(미확인). collector 는 장 닫힌 시간에만 다시 띄운다. risk 재시작은 `#approvals` 의 승인 버튼으로도 할 수 있다([README](README.md) 'AI 제안 조치 승인').
 
 ## 되돌리기
 
