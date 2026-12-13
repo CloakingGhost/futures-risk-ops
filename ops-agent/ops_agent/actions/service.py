@@ -26,12 +26,12 @@ log = logging.getLogger("ops_agent.actions")
 
 @dataclass(frozen=True)
 class Approver:
-    """누가 눌렀나. kind 는 'slack' 또는 'cli'. Slack 이면 채널·앱·메시지(ts)까지 온다."""
+    """누가 눌렀나. kind 는 'slack' 또는 'cli'. Slack 이면 채널·메시지(ts)·그 메시지를 올린 봇까지 온다."""
 
     kind: str
     user: str
     channel: str = ""
-    app_id: str = ""
+    bot_id: str = ""  # 클릭한 메시지를 올린 봇
     message_ts: str = ""
 
     @property
@@ -41,11 +41,15 @@ class Approver:
 
 @dataclass(frozen=True)
 class SlackIdentity:
-    """승인을 인정할 Slack 값(환경변수 SLACK_MEMBER_ID·SLACK_APPROVALS_CHANNEL, 앱 ID 는 연결 때 본 값)."""
+    """승인을 인정할 Slack 값. 멤버·채널은 환경변수, 봇 ID 는 시작할 때 auth.test 가 알려 준 값.
+
+    [계획 V2] 처음 계획의 '앱 ID' 대신 봇 ID 를 본다. auth.test 는 앱 ID 를 주지 않고(권한을 더 줘야 함),
+    Socket Mode 연결 자체가 우리 앱 토큰으로만 열리므로 앱 ID 확인이 더 지켜 주는 것이 없다.
+    """
 
     member_id: str
     channel: str
-    app_id: str
+    bot_id: str
 
 
 class Notifier(Protocol):
@@ -138,8 +142,10 @@ class Daemon:
             return "not_approver"
         if who.user != self.slack.member_id:
             return "not_approver"
-        if who.channel != self.slack.channel or who.app_id != self.slack.app_id:
+        if who.channel != self.slack.channel:
             return "wrong_channel"
+        if who.bot_id != self.slack.bot_id:
+            return "wrong_message"
         # 클릭 출처: 실행기가 이 요청을 올린 그 메시지의 버튼만(가짜 메시지 차단, U5 계획 16절)
         if message is None or who.message_ts != message.get("ts") or who.channel != message.get("channel"):
             return "wrong_message"
@@ -260,6 +266,18 @@ class Daemon:
             handled += 1
         return handled
 
+    def _stale(self, proposed_at: Any) -> bool:
+        """응답기 제안의 시각이 만료 시간보다 오래됐나. 시각이 없으면(사람 CLI) 오래되지 않은 것으로 본다."""
+        if proposed_at is None:
+            return False
+        try:
+            moment = datetime.fromisoformat(str(proposed_at))
+        except ValueError:
+            return True
+        if moment.tzinfo is None:
+            return True
+        return (self.clock() - moment).total_seconds() > self.cfg.expiry_seconds
+
     def _dispatch(self, item: dict[str, Any] | None) -> None:
         if item is None:
             self.audit.append("proposal_dropped", actor="executor", request_id=None, reason="unreadable_inbox_file")
@@ -270,6 +288,10 @@ class Daemon:
             origin = str(item.get("origin", ""))
             if not (origin.startswith("ai:") or origin.startswith("cli:")):
                 self.audit.append("proposal_dropped", actor="executor", request_id=None, reason="bad_origin")
+                return
+            if self._stale(item.get("proposed_at")):
+                # 실행기가 꺼져 있던 사이 쌓인 제안은 요청으로 만들지 않는다(알람 상황이 이미 바뀌었다)
+                self.audit.append("proposal_dropped", actor=origin, request_id=None, reason="stale")
                 return
             self.propose(item.get("proposal") or {}, origin)
         elif kind == "approve":

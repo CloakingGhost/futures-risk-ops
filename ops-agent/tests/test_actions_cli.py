@@ -19,6 +19,7 @@ def env(tmp_path, monkeypatch):
     clock = Clock()
     monkeypatch.setattr(cli, "cli_user", lambda: CLI_USER)
     monkeypatch.setattr(cli, "read_facts", lambda now: closed_market(now))
+    monkeypatch.setattr(cli, "slack_runtime", lambda disabled: None)  # 이 파일은 CLI 승인만 본다
     original = cli.Executor
 
     def executor(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202

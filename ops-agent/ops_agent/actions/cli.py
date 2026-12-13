@@ -1,6 +1,6 @@
 """python -m ops_agent.actions <명령>
 
-  run [--once]                       실행기: 받은편지함·만료 청소를 돌린다(감사 로그를 쓰는 유일한 프로세스)
+  run [--once] [--no-slack]          실행기: 받은편지함·만료 청소를 돌린다(감사 로그를 쓰는 유일한 프로세스)
   list                               요청과 상태(감사 로그 기준), 긴급 중단 여부
   propose ACTION TARGET --reason R [--drill]
                                      사람이 요청을 만든다(그래도 승인이 필요하다). --drill 이면 서버 dry-run
@@ -24,6 +24,7 @@ import time
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from ops_agent.actions import audit as audit_mod
 from ops_agent.actions import config as config_mod
@@ -31,7 +32,7 @@ from ops_agent.actions.audit import AuditError, AuditLog
 from ops_agent.actions.executor import Executor
 from ops_agent.actions.facts import read_facts
 from ops_agent.actions.model import ACTIONS, REQUEST_ID
-from ops_agent.actions.service import Daemon, LogNotifier
+from ops_agent.actions.service import Daemon, LogNotifier, SlackIdentity
 from ops_agent.actions.store import Store, default_data_dir, state_of
 
 log = logging.getLogger("ops_agent.actions")
@@ -53,6 +54,7 @@ def _parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     run = sub.add_parser("run")
     run.add_argument("--once", action="store_true")
+    run.add_argument("--no-slack", action="store_true")
     sub.add_parser("list")
     propose = sub.add_parser("propose")
     propose.add_argument("action", choices=sorted({action for action, _ in ACTIONS}))
@@ -152,7 +154,27 @@ def _list(store: Store) -> int:
     return 0
 
 
-def build_daemon(cfg: config_mod.Config, store: Store, clock: Callable[[], datetime]) -> Daemon:
+def slack_runtime(disabled: bool) -> Any:
+    """Slack 을 붙인다. 설정이 없거나 연결이 안 되면 None(그래도 실행기는 CLI 승인으로 돈다)."""
+    if disabled:
+        log.info("slack disabled by --no-slack; approve with the CLI")
+        return None
+    from ops_agent.actions import slack_app
+
+    try:
+        runtime = slack_app.connect_runtime(slack_app.read_settings())
+        runtime.receiver.start()
+    except slack_app.SlackSetupError as error:
+        log.warning("slack disabled: %s; approve with the CLI", error)
+        return None
+    except Exception as error:  # noqa: BLE001 - slack_sdk 오류는 코드만
+        log.error("slack disabled: connection failed (%s); approve with the CLI", slack_app._error_code(error))
+        return None
+    log.info("slack connected: approvals channel ready")
+    return runtime
+
+
+def build_daemon(cfg: config_mod.Config, store: Store, clock: Callable[[], datetime], slack: Any = None) -> Daemon:
     try:
         audit = AuditLog(store.audit_dir, clock)
     except AuditError:
@@ -160,7 +182,11 @@ def build_daemon(cfg: config_mod.Config, store: Store, clock: Callable[[], datet
         store.engage_kill("audit chain broken at start", "executor", clock())
         raise
     executor = Executor(cfg, store, audit, clock=clock, facts=read_facts, sleep=time.sleep)
-    return Daemon(cfg, store, audit, executor, LogNotifier(), clock=clock, facts=read_facts, cli_user=cli_user())
+    if slack is None:
+        return Daemon(cfg, store, audit, executor, LogNotifier(), clock=clock, facts=read_facts, cli_user=cli_user())
+    identity = SlackIdentity(member_id=slack.settings.member_id, channel=slack.settings.channel, bot_id=slack.bot_id)
+    return Daemon(cfg, store, audit, executor, slack.notifier, clock=clock, facts=read_facts, slack=identity,
+                  cli_user=cli_user())
 
 
 def main(argv: list[str] | None = None, *, clock: Callable[[], datetime] = utc_now) -> int:
@@ -203,16 +229,24 @@ def main(argv: list[str] | None = None, *, clock: Callable[[], datetime] = utc_n
         return 0
 
     cfg = config_mod.load(args.config)
+    slack = slack_runtime(args.no_slack)
     try:
-        daemon = build_daemon(cfg, store, clock)
+        daemon = build_daemon(cfg, store, clock, slack)
     except AuditError as error:
         log.error("audit chain is broken; kill switch engaged: %s", error)
+        if slack is not None:
+            slack.receiver.close()
         return 1
-    daemon.audit.append("daemon_started", actor="executor")
+    daemon.audit.append("daemon_started", actor="executor", slack=slack is not None)
     log.info("actions daemon started: data=%s collector_actions=%s", store.data_dir, cfg.collector_actions_enabled)
     last_sweep = 0.0
     try:
         while True:
+            if slack is not None:
+                from ops_agent.actions.slack_app import dispatch_click
+
+                for payload in slack.receiver.drain():
+                    log.info("slack click: %s", dispatch_click(daemon, payload))
             daemon.process_inbox()
             if time.monotonic() - last_sweep >= cfg.sweep_seconds or args.once:
                 daemon.sweep()
@@ -224,3 +258,5 @@ def main(argv: list[str] | None = None, *, clock: Callable[[], datetime] = utc_n
         return 0
     finally:
         daemon.audit.append("daemon_stopped", actor="executor")
+        if slack is not None:
+            slack.receiver.close()

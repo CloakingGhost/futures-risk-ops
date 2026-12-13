@@ -88,7 +88,8 @@ def _fit(head: str, body: list[str], tail: list[str]) -> str:
     return joined()[:MAX_CHARS]
 
 
-def format_report(alerts: tuple[Alert, ...], verified: Verified, runbook_base: str) -> str:
+def format_report(alerts: tuple[Alert, ...], verified: Verified, runbook_base: str, proposal: str = "") -> str:
+    """proposal 은 propose.line() 이 만든 '제안 조치' 줄(응답기가 만든 글, 모델 글은 그 안에서 이스케이프됨)."""
     report = verified.report
     body = [f"*요약* {escape(report.summary)}", f"*지금 상태* {STATUS_KO.get(report.status_now, '모름')}"]
     if report.hypotheses:
@@ -109,7 +110,7 @@ def format_report(alerts: tuple[Alert, ...], verified: Verified, runbook_base: s
     runbook = f"*런북* {runbook_link(runbook_base, report.runbook)}"
     if verified.runbook_corrected:
         runbook += " _(모델이 고른 런북이 알람과 달라 알람 이름으로 바꿈)_"
-    return _fit(header(alerts), body, [runbook, FOOTER])
+    return _fit(header(alerts), body, [*([proposal] if proposal else []), runbook, FOOTER])
 
 
 def format_notice(alerts: tuple[Alert, ...], kind: str, runbook_base: str, reason: str = "") -> str:

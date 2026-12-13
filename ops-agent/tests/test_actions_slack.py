@@ -24,6 +24,7 @@ def _payload(**changes: Any) -> dict[str, Any]:
         "channel": {"id": "CFAKE00001"},
         "api_app_id": "AFAKE00001",
         "container": {"message_ts": "1765500000.000001"},
+        "message": {"bot_id": "BFAKE00001", "ts": "1765500000.000001"},
         "actions": [{"action_id": "approve", "value": "check:approve"}],
     }
     payload.update(changes)
@@ -54,8 +55,8 @@ def test_app_token_with_the_xoxe_prefix_is_accepted():
 def test_click_is_parsed_into_an_approver():
     click = slack_app.parse_click(_payload())
     assert click is not None and click.value == "check:approve"
-    assert (click.who.kind, click.who.user, click.who.channel, click.who.app_id, click.who.message_ts) == (
-        "slack", "UFAKE00001", "CFAKE00001", "AFAKE00001", "1765500000.000001")
+    assert (click.who.kind, click.who.user, click.who.channel, click.who.bot_id, click.who.message_ts) == (
+        "slack", "UFAKE00001", "CFAKE00001", "BFAKE00001", "1765500000.000001")
 
 
 @pytest.mark.parametrize(
@@ -191,3 +192,144 @@ def test_cli_reports_missing_settings_without_values(monkeypatch, capsys):
         monkeypatch.delenv(name, raising=False)
     assert cli.main(["slack-check"]) == 1
     assert "SLACK_APP_TOKEN is not set" in capsys.readouterr().out
+
+
+# ---- 실행기용 Slack: 승인 메시지, 클릭 → 실행기 ----
+from actions_support import SLACK, World  # noqa: E402
+
+from ops_agent.actions.facts import Facts  # noqa: E402
+
+
+class RecordingWeb(FakeWeb):
+    def __init__(self) -> None:
+        super().__init__()
+        self.count = 0
+
+    def chat_postMessage(self, **kwargs: Any) -> dict[str, Any]:  # noqa: N802
+        self.count += 1
+        self.posts.append(kwargs)
+        return {"ok": True, "ts": f"1765500000.{self.count:06d}"}
+
+
+def _slack_world(tmp_path, **facts_changes):  # noqa: ANN001, ANN003, ANN202
+    world = World(tmp_path)
+    web = RecordingWeb()
+    world.daemon.notifier = slack_app.SlackNotifier(web, SLACK.channel)
+    return world, web
+
+
+def _click(world, web, request_id: str, kind: str = "approve", **changes: Any) -> dict[str, Any]:  # noqa: ANN001
+    stored = world.store.load(request_id)
+    ts = stored[1]["ts"] if stored and stored[1] else ""
+    payload = _payload(container={"message_ts": ts}, message={"bot_id": SLACK.bot_id, "ts": ts},
+                       actions=[{"action_id": kind, "value": f"{kind}:{request_id}"}])
+    payload.update(changes)
+    return payload
+
+
+def test_request_message_shows_executor_values_buttons_and_escapes_text(tmp_path):
+    world, web = _slack_world(tmp_path)
+    request = world.daemon.propose({"action": "restart", "target": "collector", "why": "<!channel> 체결 끊김 & 확인",
+                                    "alerts": ["CollectorNoTradeInSession"]}, "ai:run-1")
+    post = web.posts[-1]
+    text = post["blocks"][0]["text"]["text"]
+    assert "[조치 요청] collector 재시작" in text and request.id in text and "AI 제안" in text
+    assert "지금 값(실행기가 읽음)" in text and "마지막 체결" in text
+    assert "<!channel>" not in text and "&lt;" in text
+    assert "토큰" in text  # 접근 토큰 발급 예상 줄
+    buttons_ = post["blocks"][1]["elements"]
+    assert [b["value"] for b in buttons_] == [f"approve:{request.id}", f"reject:{request.id}", f"stop:{request.id}"]
+    assert "confirm" in buttons_[0] and "confirm" in buttons_[2]  # collector 승인·긴급 중단은 확인 대화상자
+
+
+def test_drill_message_is_marked_and_has_no_collector_confirm(tmp_path):
+    world, web = _slack_world(tmp_path)
+    world.propose("restart", "collector", drill=True)
+    post = web.posts[-1]
+    assert "dry-run" in post["blocks"][0]["text"]["text"]
+    assert "confirm" not in post["blocks"][1]["elements"][0]
+
+
+def test_click_on_the_posted_message_runs_and_updates_it(tmp_path):
+    world, web = _slack_world(tmp_path)
+    request = world.propose()
+    assert slack_app.dispatch_click(world.daemon, _click(world, web, request.id)) == "verified"
+    assert len(world.write.calls) == 1
+    update = web.updates[-1]
+    assert update["ts"] == world.store.load(request.id)[1]["ts"]
+    assert "감사 #" in update["text"] and "확인됨" in update["text"]
+    assert "actions" not in [block["type"] for block in update["blocks"]]  # 버튼이 사라진다
+
+
+@pytest.mark.parametrize(
+    ("changes", "reason"),
+    [
+        ({"user": {"id": "UFAKE99999"}}, "not_approver"),
+        ({"channel": {"id": "CFAKE99999"}}, "wrong_channel"),
+        ({"message": {"bot_id": "BFAKE99999", "ts": "x"}}, "wrong_message"),
+    ],
+)
+def test_clicks_from_others_are_refused(tmp_path, changes, reason):
+    world, web = _slack_world(tmp_path)
+    request = world.propose()
+    assert slack_app.dispatch_click(world.daemon, _click(world, web, request.id, **changes)) == "denied"
+    assert world.audit.lines()[-1]["detail"]["reason"] == reason
+    assert world.write.calls == []
+
+
+def test_fake_message_with_a_copied_button_value_is_refused(tmp_path):
+    """봇 토큰이 새어 같은 버튼 값을 단 가짜 메시지를 올려도: 그 메시지 ts 는 실행기가 올린 것이 아니다."""
+    world, web = _slack_world(tmp_path)
+    request = world.propose()
+    payload = _click(world, web, request.id)
+    payload["container"] = {"message_ts": "1765599999.000001"}
+    assert slack_app.dispatch_click(world.daemon, payload) == "denied"
+    assert world.write.calls == []
+
+
+def test_reject_and_stop_buttons(tmp_path):
+    world, web = _slack_world(tmp_path)
+    first, second = world.propose(), world.propose()
+    assert slack_app.dispatch_click(world.daemon, _click(world, web, first.id, "reject")) == "rejected"
+    assert slack_app.dispatch_click(world.daemon, _click(world, web, second.id, "stop")) == "stopped"
+    assert world.store.kill_engaged()
+    assert world.events(second.id)[-1] == "cancelled"
+    assert any("긴급 중단" in post.get("text", "") for post in web.posts)
+
+
+@pytest.mark.parametrize("value", ["approve:../../x", "run:a1b2c3d4", "approve:A1B2C3D4", ""])
+def test_unknown_button_values_are_ignored(tmp_path, value):
+    world, web = _slack_world(tmp_path)
+    payload = _payload(actions=[{"value": value}])
+    assert slack_app.dispatch_click(world.daemon, payload) == "ignored"
+
+
+def test_slack_failures_do_not_stop_the_daemon(tmp_path):
+    class BrokenWeb(FakeWeb):
+        def chat_postMessage(self, **kwargs: Any) -> dict[str, Any]:  # noqa: N802
+            raise RuntimeError("network down")
+
+        def chat_update(self, **kwargs: Any) -> dict[str, Any]:
+            raise RuntimeError("network down")
+
+    world = World(tmp_path)
+    world.daemon.notifier = slack_app.SlackNotifier(BrokenWeb(), SLACK.channel)
+    request = world.propose()
+    assert world.events(request.id) == ["requested"]  # posted 없음
+    assert world.daemon.approve(request.id, world.cli()).status == "verified"  # CLI 로는 된다
+
+
+def test_receiver_acks_every_envelope_and_queues_clicks():
+    socket = FakeSocket(FakeWeb(), None)
+    acks: list[str] = []
+    receiver = slack_app.SlackReceiver(socket, ack=lambda client, envelope_id: acks.append(envelope_id))
+    for envelope in (_envelope(_payload()), _envelope({}, kind="hello"), _envelope(_payload())):
+        socket.socket_mode_request_listeners[0](socket, envelope)
+    assert len(acks) == 3 and len(receiver.drain()) == 2 and receiver.drain() == []
+
+
+def test_facts_line_says_unknown_when_values_are_missing(tmp_path):
+    world = World(tmp_path)
+    request = world.propose("restart", "collector")
+    line = slack_app.facts_line(request, Facts(read_at=world.clock()))
+    assert line.count("모름") == 5

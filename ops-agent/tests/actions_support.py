@@ -17,7 +17,7 @@ from ops_agent.common import KST
 
 # 합성 시각: 2026-12-12(토) 11:00 KST. 장이 닫힌 주말
 START = datetime(2026, 12, 12, 2, 0, 0, tzinfo=timezone.utc)
-SLACK = SlackIdentity(member_id="UFAKE00001", channel="CFAKE00001", app_id="AFAKE00001")
+SLACK = SlackIdentity(member_id="UFAKE00001", channel="CFAKE00001", bot_id="BFAKE00001")
 CLI_USER = "fake-user"
 
 
@@ -118,7 +118,7 @@ class World:
     def slack_click(self, request_id: str, **changes: str) -> Approver:
         stored = self.store.load(request_id)
         message = stored[1] if stored else {"channel": "", "ts": ""}
-        values = {"user": SLACK.member_id, "channel": SLACK.channel, "app_id": SLACK.app_id,
+        values = {"user": SLACK.member_id, "channel": SLACK.channel, "bot_id": SLACK.bot_id,
                   "message_ts": (message or {}).get("ts", "")}
         values.update(changes)
         return Approver("slack", **values)

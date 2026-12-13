@@ -7,11 +7,12 @@
   SLACK_MEMBER_ID          승인자 멤버 ID. 이 사람의 클릭만 인정
 
 slack-check 는 연결 확인용이다(U5 S1(b)): 합성 메시지 1건에 버튼 2개를 달아 올리고, 클릭 1회를 받아
-필요한 값(user·channel·api_app_id·message ts·버튼 값)이 오는지 보고, 메시지를 결과 줄로 고친다. 클러스터는 건드리지 않는다.
+필요한 값(user·channel·message ts·메시지를 올린 봇·버튼 값)이 오는지 보고, 메시지를 결과 줄로 고친다. 클러스터는 건드리지 않는다.
 """
 
 from __future__ import annotations
 
+import logging
 import os
 import queue
 import re
@@ -20,6 +21,8 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from ops_agent.actions.service import Approver
+
+log = logging.getLogger("ops_agent.actions")
 
 APP_TOKEN_VAR = "SLACK_APP_TOKEN"
 BOT_TOKEN_VAR = "SLACK_BOT_TOKEN"
@@ -78,7 +81,7 @@ def parse_click(payload: Any) -> Click | None:
     try:
         user = payload["user"]["id"]
         channel = payload["channel"]["id"]
-        app_id = payload["api_app_id"]
+        bot_id = payload["message"]["bot_id"]
         message_ts = payload["container"]["message_ts"]
         actions = payload["actions"]
     except (KeyError, TypeError):
@@ -86,12 +89,12 @@ def parse_click(payload: Any) -> Click | None:
     if not (isinstance(actions, list) and len(actions) == 1 and isinstance(actions[0], dict)):
         return None
     value = actions[0].get("value")
-    fields = (user, channel, app_id, message_ts, value)
+    fields = (user, channel, bot_id, message_ts, value)
     if not all(isinstance(field, str) and field for field in fields):
         return None
-    if not (_ID.fullmatch(user) and _ID.fullmatch(channel) and _ID.fullmatch(app_id)) or len(value) > 64:
+    if not (_ID.fullmatch(user) and _ID.fullmatch(channel) and _ID.fullmatch(bot_id)) or len(value) > 64:
         return None
-    return Click(value, Approver("slack", user, channel=channel, app_id=app_id, message_ts=message_ts))
+    return Click(value, Approver("slack", user, channel=channel, bot_id=bot_id, message_ts=message_ts))
 
 
 def buttons(approve_value: str, reject_value: str) -> dict[str, Any]:
@@ -220,3 +223,192 @@ def slack_check(wait_seconds: float = 120.0, environ: Mapping[str, str] = os.env
     web = WebClient(token=settings.bot_token)
     socket = SocketModeClient(app_token=settings.app_token, web_client=web)
     return run_check(settings, web, socket, wait_seconds=wait_seconds)
+
+
+# ---- 실행기용: 승인 메시지 게시·고치기(Notifier), 클릭 받기(Receiver), 클릭 → 실행기 ----
+MAX_SECTION = 2900  # Slack section 글자 상한 3000 의 여유
+STOP_NOTE = "긴급 중단은 모든 대기 요청을 취소한다. 재개는 PC 에서 'resume --confirm' 만 된다."
+_VALUE = re.compile(r"(approve|reject|stop):([0-9a-f]{8})")
+
+
+def _escape(text: str) -> str:
+    # 모델·알람·사람이 쓴 글: U4 와 같은 방식으로 가리고 이스케이프(링크·단체 호출 못 넣게)
+    from ops_agent.responder.slack import escape
+
+    return escape(text)
+
+
+def _yes_no(value: bool | None, yes: str, no: str) -> str:
+    return "모름" if value is None else (yes if value else no)
+
+
+def facts_line(request: Any, facts: Any) -> str:
+    """승인 메시지의 '지금 값' 줄. 모델이 아니라 실행기가 읽은 값이다(U5 계획 16절)."""
+    parts = []
+    if request.target == "collector":
+        parts.append(f"세션 {_yes_no(facts.session_open, '열림', '닫힘')}")
+        parts.append(f"종가 단일가 {_yes_no(facts.closing_auction, '중', '아님')}")
+        age = facts.last_trade_age_seconds
+        parts.append(f"마지막 체결 {'모름' if age is None else f'{age:.0f}초 전'}")
+        gap = facts.not_subscribed_seconds
+        parts.append(f"구독 끊김 {'모름' if gap is None else f'{gap:.0f}초'}")
+        parts.append(f"레플리카 {'모름' if facts.collector_replicas is None else facts.collector_replicas}")
+    else:
+        parts.append(f"risk rollout {_yes_no(facts.risk_ready, '정상', '진행 중')}")
+    return " · ".join(parts)
+
+
+def request_blocks(request: Any, facts: Any, note: str) -> list[dict[str, Any]]:
+    from ops_agent.common import KST
+    from ops_agent.actions.model import parse_utc
+
+    label = request.spec.label
+    drill = " [시험: 서버 dry-run, 클러스터 안 바뀜]" if request.drill else ""
+    who = "AI 제안" if request.origin.startswith("ai:") else "사람(PC)"
+    expires = parse_utc(request.expires_at).astimezone(KST).strftime("%H:%M")
+    lines = [
+        f"*[조치 요청] {label}*{drill}",
+        f"요청 `{request.id}` · {who} · 만료 {expires} KST(10분)",
+    ]
+    if request.alerts:
+        lines.append(f"알람: {_escape(', '.join(request.alerts))}")
+    if request.why:
+        lines.append(f"근거: {_escape(request.why)}")
+    lines.append(f"지금 값(실행기가 읽음): {facts_line(request, facts)}")
+    if note:
+        lines.append(note)
+    lines.append("_승인 전에 런북의 확인 명령을 먼저 본다. 실행 직전에 같은 조건을 다시 확인하고, 걸리면 실행하지 않는다._")
+    text = "\n".join(lines)[:MAX_SECTION]
+    approve: dict[str, Any] = {
+        "type": "button", "action_id": "approve", "style": "primary",
+        "text": {"type": "plain_text", "text": "승인"}, "value": f"approve:{request.id}",
+    }
+    if request.target == "collector" and not request.drill:
+        approve["confirm"] = {
+            "title": {"type": "plain_text", "text": "collector 조치"},
+            "text": {"type": "plain_text", "text": f"{label}. 수집이 잠시 멈춘다. 진행할까?"},
+            "confirm": {"type": "plain_text", "text": "승인"},
+            "deny": {"type": "plain_text", "text": "취소"},
+        }
+    stop = {
+        "type": "button", "action_id": "stop", "text": {"type": "plain_text", "text": "긴급 중단"},
+        "value": f"stop:{request.id}",
+        "confirm": {
+            "title": {"type": "plain_text", "text": "긴급 중단"},
+            "text": {"type": "plain_text", "text": STOP_NOTE},
+            "confirm": {"type": "plain_text", "text": "중단"},
+            "deny": {"type": "plain_text", "text": "취소"},
+        },
+    }
+    reject = {"type": "button", "action_id": "reject", "style": "danger",
+              "text": {"type": "plain_text", "text": "거부"}, "value": f"reject:{request.id}"}
+    return [section(text), {"type": "actions", "elements": [approve, reject, stop]}]
+
+
+def _error_code(error: Exception) -> str:
+    response = getattr(error, "response", None)
+    code = response.get("error") if hasattr(response, "get") else None
+    return str(code or type(error).__name__)
+
+
+class SlackNotifier:
+    """실행기 → Slack. 실패해도 실행기를 멈추지 않는다(오류 코드만 기록). 요청은 CLI 로도 승인할 수 있다."""
+
+    def __init__(self, web: Web, channel: str) -> None:
+        self.web, self.channel = web, channel
+
+    def post_request(self, request: Any, facts: Any, guard_note: str) -> dict[str, str] | None:
+        try:
+            blocks = request_blocks(request, facts, guard_note)
+            response = self.web.chat_postMessage(channel=self.channel, text=f"[조치 요청] {request.spec.label}",
+                                                 blocks=blocks)
+        except Exception as error:  # noqa: BLE001 - Slack 실패는 기록만
+            log.error("slack post failed: %s", _error_code(error))
+            return None
+        ts = str(response.get("ts", ""))
+        return {"channel": self.channel, "ts": ts} if response.get("ok") and ts else None
+
+    def update_request(self, request: Any, message: dict[str, str] | None, text: str) -> None:
+        line = f"*[조치 요청] {request.spec.label}* `{request.id}`\n{text}"[:MAX_SECTION]
+        try:
+            if message and message.get("ts"):
+                self.web.chat_update(channel=message["channel"], ts=message["ts"], text=line, blocks=[section(line)])
+            else:
+                self.web.chat_postMessage(channel=self.channel, text=line, blocks=[section(line)])
+        except Exception as error:  # noqa: BLE001
+            log.error("slack update failed: %s", _error_code(error))
+
+    def notice(self, text: str) -> None:
+        try:
+            self.web.chat_postMessage(channel=self.channel, text=text[:MAX_SECTION])
+        except Exception as error:  # noqa: BLE001
+            log.error("slack notice failed: %s", _error_code(error))
+
+
+class SlackReceiver:
+    """Socket Mode 로 클릭을 받아 큐에 넣는다. 판단은 실행기 스레드가 한다(받자마자 ack 만)."""
+
+    def __init__(self, socket: Socket, ack: Callable[[Socket, str], None] = _ack) -> None:
+        self.socket = socket
+        self.clicks: queue.Queue[Any] = queue.Queue()
+        self._ack = ack
+
+        def listener(client: Socket, request: Any) -> None:
+            if getattr(request, "envelope_id", None):
+                self._ack(client, request.envelope_id)
+            if request.type == "interactive":
+                self.clicks.put(request.payload)
+
+        socket.socket_mode_request_listeners.append(listener)
+
+    def start(self) -> None:
+        self.socket.connect()
+
+    def close(self) -> None:
+        self.socket.close()
+
+    def drain(self) -> list[Any]:
+        items = []
+        while True:
+            try:
+                items.append(self.clicks.get_nowait())
+            except queue.Empty:
+                return items
+
+
+def dispatch_click(daemon: Any, payload: Any) -> str:
+    """클릭 하나를 실행기에 넘긴다. 돌려주는 값은 기록용 한 단어."""
+    click = parse_click(payload)
+    if click is None:
+        return "ignored"
+    match = _VALUE.fullmatch(click.value)
+    if match is None:
+        return "ignored"
+    kind, request_id = match.groups()
+    if kind == "approve":
+        return daemon.approve(request_id, click.who).status
+    if kind == "reject":
+        return daemon.reject(request_id, click.who).status
+    daemon.stop(click.who, f"slack stop button on {request_id}")
+    return "stopped"
+
+
+@dataclass
+class SlackRuntime:
+    notifier: SlackNotifier
+    receiver: SlackReceiver
+    bot_id: str
+    settings: SlackSettings
+
+
+def connect_runtime(settings: SlackSettings) -> SlackRuntime:
+    """실제 Slack. 봇 ID 는 auth.test 로 받는다(승인 확인에 씀)."""
+    from slack_sdk import WebClient
+    from slack_sdk.socket_mode import SocketModeClient
+
+    web = WebClient(token=settings.bot_token)
+    bot_id = str(web.auth_test().get("bot_id") or "")
+    if not _ID.fullmatch(bot_id):
+        raise SlackSetupError("auth.test did not return a bot id")
+    receiver = SlackReceiver(SocketModeClient(app_token=settings.app_token, web_client=web))
+    return SlackRuntime(SlackNotifier(web, settings.channel), receiver, bot_id, settings)
