@@ -92,8 +92,8 @@ def test_the_real_command_line_and_mcp_config(run, tmp_path):
     servers = json.loads(config_path.read_text(encoding="utf-8"))["mcpServers"]
     assert sorted(servers) == ["mw-k8s", "mw-loki", "mw-prometheus"]
     for server in servers.values():
-        directory = Path(server["args"][server["args"].index("--directory") + 1])
-        assert directory.is_absolute() and (directory / "pyproject.toml").exists()
+        executable = Path(server["command"])
+        assert executable.is_absolute() and executable.exists() and server["args"][0] == "-m"
     assert json.loads(argv[argv.index("--json-schema") + 1]) == SCHEMA
 
 
