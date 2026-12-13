@@ -9,6 +9,7 @@
   resume --confirm                   긴급 중단 해제(PC 에서만)
   verify-audit [--file F] [--check-approvals] [--anchor SEQ:HASH12]
                                      감사 로그 검증. 깨졌으면 종료 코드 1
+  slack-check [--wait SECONDS]       Slack 연결 확인(합성 메시지 1건, 클릭 1회). 클러스터는 안 건드린다
 
 공통: --data-dir DIR(기본 %LOCALAPPDATA%\\margin-watch\\actions), --config FILE, --log-file FILE
 """
@@ -66,15 +67,21 @@ def _parser() -> argparse.ArgumentParser:
     verify.add_argument("--file", type=Path, action="append", default=None)
     verify.add_argument("--check-approvals", action="store_true")
     verify.add_argument("--anchor", default=None)
+    sub.add_parser("slack-check").add_argument("--wait", type=float, default=120.0)
     return parser
 
 
 def _logging(log_file: Path | None) -> None:
     handler: logging.Handler = logging.FileHandler(log_file, encoding="utf-8") if log_file else logging.StreamHandler()
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
-    root = logging.getLogger("ops_agent")
-    root.handlers[:] = [handler]
-    root.setLevel(logging.INFO)
+    # 실행기 로거만 바꾼다(같은 프로세스의 다른 ops_agent 로거·루트 로거는 건드리지 않는다)
+    logger = logging.getLogger("ops_agent.actions")
+    for old in logger.handlers[:]:
+        old.close()
+        logger.removeHandler(old)
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
 
 
 def verify_audit(store: Store, files: list[Path] | None, check_approvals: bool, anchor: str | None) -> int:
@@ -105,6 +112,26 @@ def verify_audit(store: Store, files: list[Path] | None, check_approvals: bool, 
         else:
             print(f"OK: anchor {anchor} matches")
     return code
+
+
+def slack_check_command(wait: float) -> int:
+    """결과는 참·거짓만 찍는다. Slack 오류는 오류 코드만(토큰·ID 는 찍지 않는다)."""
+    from ops_agent.actions import slack_app
+
+    try:
+        result = slack_app.slack_check(wait)
+    except slack_app.SlackSetupError as error:
+        print(f"FAIL: {error}")
+        return 1
+    except Exception as error:  # slack_sdk 오류: 코드만
+        code = getattr(getattr(error, "response", None), "get", lambda *_: None)("error")
+        print(f"FAIL: slack error {code or type(error).__name__}")
+        return 1
+    for name, value in result.__dict__.items():
+        shown = value if isinstance(value, str) else ("yes" if value else "no")
+        print(f"{name}: {shown or '-'}")
+    print("OK: slack approval path works" if result.ok else "FAIL: slack check did not pass")
+    return 0 if result.ok else 1
 
 
 def _list(store: Store) -> int:
@@ -139,6 +166,8 @@ def build_daemon(cfg: config_mod.Config, store: Store, clock: Callable[[], datet
 def main(argv: list[str] | None = None, *, clock: Callable[[], datetime] = utc_now) -> int:
     args = _parser().parse_args(argv)
     _logging(args.log_file)
+    if args.command == "slack-check":  # 데이터 폴더를 쓰지 않는다
+        return slack_check_command(args.wait)
     store = Store(args.data_dir or default_data_dir())
     store.data_dir.mkdir(parents=True, exist_ok=True)
     command = args.command
