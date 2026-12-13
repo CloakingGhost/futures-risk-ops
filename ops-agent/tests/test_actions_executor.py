@@ -123,7 +123,7 @@ def test_a_hand_written_approval_line_outside_the_daemon_breaks_the_chain(world)
     [
         ({"user": "UFAKE99999"}, "not_approver"),
         ({"channel": "CFAKE99999"}, "wrong_channel"),
-        ({"app_id": "AFAKE99999"}, "wrong_channel"),
+        ({"bot_id": "BFAKE99999"}, "wrong_message"),  # 다른 봇이 올린 메시지
         ({"message_ts": "1765500000.999999"}, "wrong_message"),  # 가짜 메시지의 버튼
     ],
 )
@@ -197,7 +197,7 @@ def test_check_approvals_finds_execution_without_approval(world):
 
 
 def test_slack_identity_in_tests_is_synthetic():
-    assert all("FAKE" in value for value in (SLACK.member_id, SLACK.channel, SLACK.app_id))
+    assert all("FAKE" in value for value in (SLACK.member_id, SLACK.channel, SLACK.bot_id))
 
 
 # 승인 뒤 실행 직전에 바뀐 경우: 실행기 자신이 다시 본다(서비스 확인만 믿지 않는다)

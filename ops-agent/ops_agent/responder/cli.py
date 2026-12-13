@@ -25,7 +25,9 @@ from typing import Any
 
 from ops_agent.common import KST
 from ops_agent.redact import redact
-from ops_agent.responder import batch, config, investigate, poll, prompt, schema, slack, verify
+from ops_agent.actions.store import Store
+from ops_agent.actions.store import default_data_dir as actions_data_dir
+from ops_agent.responder import batch, config, investigate, poll, prompt, propose, schema, slack, verify
 from ops_agent.responder.state import State, append_run, default_data_dir
 
 log = logging.getLogger("ops_agent.responder")
@@ -53,10 +55,13 @@ class Responder:
         investigator: Callable[..., investigate.Outcome] = investigate.investigate,
         version: str = "unknown",
         record: bool = True,
+        actions_store: Store | None = None,
     ) -> None:
         self.cfg, self.state, self.data_dir = cfg, state, data_dir
         self.claude, self.send, self.clock, self.sleep = claude, send, clock, sleep
         self.investigator, self.version, self.record = investigator, version, record
+        # 제안 조치를 넣을 실행기 받은편지함(U5). None 이면 제안을 넘기지 않는다(보고에 '실행기 연결 안 됨')
+        self.actions_store = actions_store
 
     def handle(self, alerts: list[poll.Alert]) -> None:
         now = self.clock()
@@ -156,8 +161,13 @@ class Responder:
         record["status"] = outcome.status
         if outcome.status == "ok" and outcome.report is not None:
             checked = verify.verify(outcome.report, outcome.calls, names)
-            message = slack.format_report(alerts, checked, self.cfg.runbook_base)
+            proposal = propose.submit(
+                propose.decide(checked, alerts), alerts, self.actions_store, record["started_at"], self.clock()
+            )
+            message = slack.format_report(alerts, checked, self.cfg.runbook_base, propose.line(proposal))
             record.update(
+                proposal={"action": proposal.action, "target": proposal.target, "dropped": proposal.dropped,
+                          "request_id": proposal.request_id, "drill": proposal.drill},
                 dropped_evidence=checked.dropped_evidence,
                 dropped_hypotheses=checked.dropped_hypotheses,
                 runbook_corrected=checked.runbook_corrected,
@@ -278,13 +288,16 @@ def main(argv: list[str] | None = None, *, fetch: Callable[..., list[poll.Alert]
             log.error("fixture has no target alert")
             return 2
         responder = Responder(
-            cfg, State(None), data_dir, claude=claude, send=sender, version=version, record=not args.dry_run
+            cfg, State(None), data_dir, claude=claude, send=sender, version=version, record=not args.dry_run,
+            actions_store=None if args.dry_run else Store(actions_data_dir()),
         )
         responder.handle(_shift_to_now(alerts, utc_now()))
         return 0
 
     state = State(data_dir / "state.json")
-    responder = Responder(cfg, state, data_dir, claude=claude, send=sender, version=version)
+    responder = Responder(
+        cfg, state, data_dir, claude=claude, send=sender, version=version, actions_store=Store(actions_data_dir())
+    )
     log.info("responder started: model=%s claude=%s poll=%ss alerts=%d", cfg.model, version, cfg.poll_seconds, len(cfg.alerts))
     failures = 0
     last_count = -1

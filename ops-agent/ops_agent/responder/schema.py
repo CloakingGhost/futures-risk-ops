@@ -35,6 +35,16 @@ NOT_CHECKED_ITEM_MAX = 200
 MAX_HYPOTHESES = 3
 MAX_EVIDENCE = 4
 MAX_NOT_CHECKED = 5
+WHY_MAX = 200
+
+# 제안 조치(U5). 모델은 이 넷 중 하나만 고를 수 있다. 실행은 사람이 승인해야 하고, 응답기·실행기가 다시 거른다.
+# 값 → (조치, 대상). 'none' 은 제안 없음
+PROPOSALS: dict[str, tuple[str, str] | None] = {
+    "none": None,
+    "restart_risk": ("restart", "risk"),
+    "restart_collector": ("restart", "collector"),
+    "stop_collector": ("stop", "collector"),
+}
 
 
 class Evidence(BaseModel):
@@ -53,6 +63,18 @@ class Hypothesis(BaseModel):
     evidence: list[Evidence] = Field(min_length=1, max_length=MAX_EVIDENCE)
 
 
+class ProposedAction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal[tuple(PROPOSALS)]  # type: ignore[valid-type]
+    # 근거가 되는 원인 후보 번호(1부터). 0 은 없음. 근거가 살아남은 후보를 가리켜야 제안이 남는다
+    hypothesis: int = Field(ge=0, le=MAX_HYPOTHESES)
+    why: str = Field(max_length=WHY_MAX)
+
+
+def _no_proposal() -> ProposedAction:
+    return ProposedAction(action="none", hypothesis=0, why="")
+
+
 class Report(BaseModel):
     model_config = ConfigDict(extra="forbid")
     summary: str = Field(min_length=1, max_length=SUMMARY_MAX)
@@ -61,6 +83,8 @@ class Report(BaseModel):
     hypotheses: list[Hypothesis] = Field(max_length=MAX_HYPOTHESES)
     runbook: str = Field(max_length=60)
     not_checked: list[Annotated[str, Field(max_length=NOT_CHECKED_ITEM_MAX)]] = Field(max_length=MAX_NOT_CHECKED)
+    # CLI 스키마에서는 필수다. 여기 기본값은 U5 전 형식의 보고(시험 자료)를 읽으려는 것
+    proposed_action: ProposedAction = Field(default_factory=_no_proposal)
 
 
 def _string(max_length: int, min_length: int = 0) -> dict[str, Any]:
@@ -99,5 +123,12 @@ def json_schema(alerts: tuple[str, ...]) -> dict[str, Any]:
             "hypotheses": {"type": "array", "maxItems": MAX_HYPOTHESES, "items": hypothesis},
             "runbook": {"type": "string", "enum": [*alerts, NO_RUNBOOK]},
             "not_checked": {"type": "array", "maxItems": MAX_NOT_CHECKED, "items": _string(NOT_CHECKED_ITEM_MAX)},
+            "proposed_action": _object(
+                {
+                    "action": {"type": "string", "enum": list(PROPOSALS)},
+                    "hypothesis": {"type": "integer", "minimum": 0, "maximum": MAX_HYPOTHESES},
+                    "why": _string(WHY_MAX),
+                }
+            ),
         }
     )

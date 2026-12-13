@@ -99,11 +99,37 @@ def test_the_actions_package_does_not_call_claude_or_the_responder_investigator(
         assert not re.search(r"['\"]claude['\"]", text), path.name
 
 
-def test_mcp_servers_and_the_responder_do_not_import_the_actions_package():
-    """모델이 쓰는 MCP 서버와 응답기에서 실행기로 가는 길이 없다(PR-B 전까지는 응답기도)."""
-    paths = [path for path in PACKAGE.glob("*.py")] + list((PACKAGE / "responder").glob("*.py"))
-    for path in paths:
+def _actions_imports(path: Path) -> set[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("ops_agent.actions"):
+            found.add(node.module)
+        if isinstance(node, ast.Import):
+            found.update(alias.name for alias in node.names if alias.name.startswith("ops_agent.actions"))
+    return found
+
+
+def test_mcp_servers_do_not_import_the_actions_package():
+    """모델이 부르는 MCP 서버에서 실행기로 가는 길이 없다."""
+    for path in PACKAGE.glob("*.py"):
+        assert not _actions_imports(path), path.name
         assert "ops_agent.actions" not in path.read_text(encoding="utf-8"), path.name
+
+
+def test_the_responder_only_writes_proposals_to_the_inbox():
+    """응답기가 실행기 패키지에서 쓰는 것은 대응표(model)와 받은편지함 쓰기(store)뿐이다. 실행·승인·kube 쓰기에 닿지 않는다."""
+    used = set().union(*(_actions_imports(path) for path in (PACKAGE / "responder").glob("*.py")))
+    assert used <= {"ops_agent.actions.model", "ops_agent.actions.store"}
+    for path in (PACKAGE / "responder").glob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        for name in ("actions.executor", "actions.approvals", "actions.service", "run_kubectl_operator", "Grant("):
+            assert name not in text, (path.name, name)
+
+
+def test_the_store_and_model_do_not_reach_the_executor():
+    for name in ("model.py", "store.py"):
+        assert _actions_imports(ACTIONS_DIR / name) <= {"ops_agent.actions.model"}, name
 
 
 def test_no_order_like_action_exists():

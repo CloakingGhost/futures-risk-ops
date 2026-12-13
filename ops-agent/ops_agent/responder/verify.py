@@ -34,6 +34,7 @@ class Verified:
     dropped_evidence: int
     dropped_hypotheses: int
     runbook_corrected: bool
+    kept_numbers: tuple[int, ...] = ()  # 살아남은 후보의 원래 번호(1부터). 제안 조치가 가리킬 수 있는 번호
 
 
 def _norm(text: str) -> str:
@@ -71,7 +72,8 @@ def verify(report: Report, calls: list[ToolCall], alert_names: tuple[str, ...]) 
             found[call.tool] = found.get(call.tool, "") + "\n" + haystack(call.text)
     dropped_evidence = dropped_hypotheses = 0
     kept: list[Hypothesis] = []
-    for hypothesis in report.hypotheses:
+    kept_numbers: list[int] = []
+    for number, hypothesis in enumerate(report.hypotheses, 1):
         evidence: list[Evidence] = []
         for item in hypothesis.evidence:
             quote = _norm(item.quote)
@@ -81,6 +83,7 @@ def verify(report: Report, calls: list[ToolCall], alert_names: tuple[str, ...]) 
                 dropped_evidence += 1
         if evidence:
             kept.append(hypothesis.model_copy(update={"evidence": evidence}))
+            kept_numbers.append(number)
         else:
             dropped_hypotheses += 1
     corrected = report.runbook not in alert_names
@@ -90,4 +93,5 @@ def verify(report: Report, calls: list[ToolCall], alert_names: tuple[str, ...]) 
         dropped_evidence=dropped_evidence,
         dropped_hypotheses=dropped_hypotheses,
         runbook_corrected=corrected,
+        kept_numbers=tuple(kept_numbers),
     )
