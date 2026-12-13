@@ -1,12 +1,14 @@
 """kubectl 을 부르는 유일한 곳.
 
 이 패키지의 다른 모듈은 subprocess 를 부르지 않는다(tests/test_kube.py 가 확인한다).
-항상 context 와 읽기 전용 계정 흉내내기(--as)를 앞에 붙이고, 동사·플래그·자원·네임스페이스·--raw 경로는 허용 목록으로만 받는다.
+읽기(run_kubectl)는 항상 context 와 읽기 전용 계정 흉내내기(--as)를 앞에 붙이고, 동사·플래그·자원·네임스페이스·--raw 경로는 허용 목록으로만 받는다.
+쓰기(run_kubectl_operator, U5)는 따로 있다: 쓰기 계정, 고정 모양 2개, 실행기만 부른다(tests/test_actions_boundary.py).
 클러스터 권한(deploy/helm/ops-agent-rbac)과는 별개인 코드 쪽 경계다.
 """
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 from collections.abc import Callable, Sequence
@@ -135,7 +137,57 @@ def _check(args: Sequence[str]) -> None:
 def run_kubectl(args: Sequence[str], *, runner: Runner | None = None) -> str:
     """읽기 전용 kubectl 호출 한 번. 표준 출력(UTF-8)을 돌려준다."""
     _check(args)
-    argv = [*BASE_ARGS, *args]
+    return _run([*BASE_ARGS, *args], runner)
+
+
+# ---- 쓰기(U5): 사람이 승인한 요청만 실행기(ops_agent/actions/executor.py)가 부른다 ----
+# 읽기 함수(run_kubectl)와 따로 둔다. 계정이 다르고(ops-agent-operator), 모양은 아래 둘뿐이다.
+#   patch deployment <risk|collector> -n margin-watch --type merge -p <파드 템플릿 주석 2개>   (재시작)
+#   scale deployment/collector --replicas=<0|1> -n margin-watch                              (멈춤·되살림)
+# 호출하는 쪽은 (조치, 대상, 요청 ID, 시각, dry_run) 만 넘기고 명령 문자열은 여기서만 만든다.
+# 권한(deploy/helm/ops-agent-rbac/templates/operator.yaml)은 이름 지정 deployment 2개의 get·patch 와 collector scale 뿐이다.
+OPERATOR_ACCOUNT = "system:serviceaccount:margin-watch:ops-agent-operator"
+OPERATOR_ARGS: tuple[str, ...] = (
+    "kubectl",
+    "--context",
+    CONTEXT,
+    f"--as={OPERATOR_ACCOUNT}",
+    "--request-timeout=20s",
+)
+RESTART_TARGETS = frozenset({"risk", "collector"})
+SCALE_TARGETS = frozenset({"collector"})
+SCALE_REPLICAS = {"stop": 0, "start": 1}
+REQUEST_ANNOTATION = "margin-watch/action-request"
+_REQUEST_ID = re.compile(r"[0-9a-f]{8}")
+
+
+def operator_argv(action: str, target: str, request_id: str, *, restarted_at: str, dry_run: bool) -> list[str]:
+    """쓰기 명령 한 줄. 허용 모양이 아니면 KubectlError. restarted_at 은 UTC RFC 3339(초, Z)."""
+    _require(_REQUEST_ID.fullmatch(request_id) is not None, "request id must be 8 lowercase hex characters")
+    if action == "restart":
+        _require(target in RESTART_TARGETS, "restart target is not allowed")
+        _require(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", restarted_at) is not None, "bad restart time")
+        annotations = {"kubectl.kubernetes.io/restartedAt": restarted_at, REQUEST_ANNOTATION: request_id}
+        body = json.dumps({"spec": {"template": {"metadata": {"annotations": annotations}}}}, separators=(",", ":"))
+        args = ["patch", "deployment", target, "-n", NAMESPACE, "--type", "merge", "-p", body]
+    elif action in SCALE_REPLICAS:
+        _require(target in SCALE_TARGETS, "scale target is not allowed")
+        args = ["scale", f"deployment/{target}", f"--replicas={SCALE_REPLICAS[action]}", "-n", NAMESPACE]
+    else:
+        raise KubectlError("action is not allowed")
+    if dry_run:
+        args.append("--dry-run=server")
+    return [*OPERATOR_ARGS, *args]
+
+
+def run_kubectl_operator(
+    action: str, target: str, request_id: str, *, restarted_at: str, dry_run: bool, runner: Runner | None = None
+) -> str:
+    """승인된 조치 한 번. dry_run 이면 서버가 권한·검증까지 하고 저장하지 않는다(--dry-run=server)."""
+    return _run(operator_argv(action, target, request_id, restarted_at=restarted_at, dry_run=dry_run), runner)
+
+
+def _run(argv: list[str], runner: Runner | None) -> str:
     try:
         code, out, err = (runner or _subprocess_runner)(argv, TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired:
