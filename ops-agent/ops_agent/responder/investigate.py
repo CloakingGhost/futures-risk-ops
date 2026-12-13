@@ -16,6 +16,7 @@ import os
 import re
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -72,15 +73,21 @@ class Outcome:
     detail: str = ""
 
 
-def mcp_config(ops_agent_dir: Path = OPS_AGENT_DIR) -> dict[str, Any]:
-    """서버 3개, 절대 경로. .mcp.json 의 ${CLAUDE_PROJECT_DIR} 는 작업 폴더 기준이라 빈 폴더에서는 틀린다."""
-    directory = ops_agent_dir.resolve().as_posix()
-    return {
-        "mcpServers": {
-            name: {"command": "uv", "args": ["run", "--frozen", "--directory", directory, "python", "-m", module]}
-            for name, module in SERVER_MODULES.items()
-        }
-    }
+# claude -p 가 MCP 서버 연결을 기다리게 한다(2026-12-13 U5 S7 에서 확인). Claude Code 2.1.346 은 기본으로 기다리지 않아
+# 첫 턴의 서버가 모두 'pending' 이고 도구가 0개였다(조사 2번 모두 tool_calls=0). 기다리게 하면 제한(기본 약 30초) 안에
+# 못 붙어 'failed' 였으므로 제한도 60초로 늘린다. 값은 환경변수로만 받는다(명령줄 옵션이 없음).
+MCP_WAIT_ENV = {"MCP_CONNECTION_NONBLOCKING": "false", "MCP_TIMEOUT": "60000"}
+
+
+def mcp_config(python: str = sys.executable) -> dict[str, Any]:
+    """서버 3개를 응답기와 같은 python(같은 가상환경)으로 바로 띄운다. 절대 경로.
+
+    `uv run --frozen --directory ...` 로 띄우면 서버마다 uv 가 가상환경을 확인·잠그느라 세 서버가 붙는 데
+    약 60초가 걸렸다. python 을 바로 부르면 약 20초(2026-12-13 측정, claude -p 시작부터 끝까지 77초 → 25초).
+    ops_agent 는 가상환경에 설치돼 있어 작업 폴더와 상관없이 import 된다.
+    """
+    executable = str(Path(python).resolve())
+    return {"mcpServers": {name: {"command": executable, "args": ["-m", module]} for name, module in SERVER_MODULES.items()}}
 
 
 def build_command(claude: list[str], prompt: str, *, model: str, mcp_path: Path, schema: dict[str, Any]) -> list[str]:
@@ -109,14 +116,15 @@ def build_command(claude: list[str], prompt: str, *, model: str, mcp_path: Path,
 
 
 def child_env(environ: dict[str, str] | os._Environ[str]) -> dict[str, str]:
-    """웹훅·API 키·세션 연결 값을 뺀 환경. UV_PROJECT_ENVIRONMENT 등은 그대로 넘긴다(MCP 서버도 같은 가상환경을 쓰게)."""
-    return {
+    """웹훅·API 키·세션 연결 값을 뺀 환경에 MCP 연결 대기 설정(MCP_WAIT_ENV)을 더한다. 나머지는 그대로 넘긴다."""
+    kept = {
         name: value
         for name, value in environ.items()
         if name.upper() not in SECRET_VARS
         and name.upper() not in SESSION_VARS
         and not name.upper().startswith(DROP_PREFIXES)
     }
+    return {**kept, **MCP_WAIT_ENV}
 
 
 def _result_text(content: Any) -> str:

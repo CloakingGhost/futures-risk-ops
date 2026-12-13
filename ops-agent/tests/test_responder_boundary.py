@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -66,10 +67,10 @@ def test_boundary_mcp_config_has_only_the_three_servers_run_with_python_dash_m()
     servers = investigate.mcp_config()["mcpServers"]
     assert sorted(servers) == ["mw-k8s", "mw-loki", "mw-prometheus"]
     for name, server in servers.items():
-        args = server["args"]
-        assert server["command"] == "uv" and args[:2] == ["run", "--frozen"]
-        assert args[-3:] == ["python", "-m", f"ops_agent.{name.removeprefix('mw-')}_server"]
-        assert Path(args[args.index("--directory") + 1]).is_absolute()
+        # 응답기와 같은 python 을 바로 부른다(uv run 을 거치지 않음, 2026-12-13 U5 S7)
+        assert Path(server["command"]) == Path(sys.executable).resolve()
+        assert server["args"] == ["-m", f"ops_agent.{name.removeprefix('mw-')}_server"]
+        assert set(server) == {"command", "args"}
 
 
 def test_boundary_alertmanager_is_read_with_one_fixed_get_only():
@@ -137,4 +138,11 @@ def test_boundary_secret_and_api_key_never_reach_the_child_environment():
     env = investigate.child_env(
         {"SLACK_AI_WEBHOOK": "x", "ANTHROPIC_API_KEY": "x", "anthropic_auth_token": "x", "PATH": "p", "UV_PROJECT_ENVIRONMENT": "v"}
     )
-    assert env == {"PATH": "p", "UV_PROJECT_ENVIRONMENT": "v"}
+    assert env == {"PATH": "p", "UV_PROJECT_ENVIRONMENT": "v", **investigate.MCP_WAIT_ENV}
+
+
+def test_child_environment_makes_claude_wait_for_the_mcp_servers():
+    # 기다리지 않으면 첫 턴에 MCP 도구가 0개다(2026-12-13 U5 S7, Claude Code 2.1.346). 바깥 값보다 이 값이 이긴다
+    env = investigate.child_env({"MCP_CONNECTION_NONBLOCKING": "true", "MCP_TIMEOUT": "1"})
+    assert env["MCP_CONNECTION_NONBLOCKING"] == "false"
+    assert int(env["MCP_TIMEOUT"]) >= 60000
