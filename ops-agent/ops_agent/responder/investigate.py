@@ -75,8 +75,11 @@ class Outcome:
 
 # claude -p 가 MCP 서버 연결을 기다리게 한다(2026-12-13 U5 S7 에서 확인). Claude Code 2.1.346 은 기본으로 기다리지 않아
 # 첫 턴의 서버가 모두 'pending' 이고 도구가 0개였다(조사 2번 모두 tool_calls=0). 기다리게 하면 제한(기본 약 30초) 안에
-# 못 붙어 'failed' 였으므로 제한도 60초로 늘린다. 값은 환경변수로만 받는다(명령줄 옵션이 없음).
-MCP_WAIT_ENV = {"MCP_CONNECTION_NONBLOCKING": "false", "MCP_TIMEOUT": "60000"}
+# 못 붙어 'failed' 였으므로 제한도 늘린다. 값은 환경변수로만 받는다(명령줄 옵션이 없음).
+# [2026-12-14] 60초 → 120초: PC 가 느릴 때(파일 읽기마다 0.3~0.5초) 서버 하나 import 에 30~45초, 셋이 함께면 60초를
+# 넘겨 1~2개가 'failed' 였다. 조사 1회 제한(responder.yaml timeout_seconds)도 함께 240초로 늘렸다.
+MCP_WAIT_ENV = {"MCP_CONNECTION_NONBLOCKING": "false", "MCP_TIMEOUT": "120000"}
+MCP_TIMEOUT_SECONDS = int(MCP_WAIT_ENV["MCP_TIMEOUT"]) // 1000
 
 
 def mcp_config(python: str = sys.executable) -> dict[str, Any]:

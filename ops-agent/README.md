@@ -136,12 +136,12 @@ Alertmanager(15초마다 GET) → 응답기 → claude -p (MCP 7개 도구만) �
 | 항목 | 내용 |
 |---|---|
 | 코드 | `ops_agent/responder/`, 설정 `responder.yaml`(대상 알람 8개, 간격, 상한) |
-| 모델 호출 | `claude -p <지시문> --model sonnet --tools "" --strict-mcp-config --mcp-config <설정> --allowedTools <MCP 7개> --restricted --json-schema <스키마> --output-format stream-json --verbose --no-session-persistence`. Claude Code 로그인(구독)을 쓴다. API 키·`--bare`·`--dangerously-skip-permissions` 는 쓰지 않는다. MCP 서버 3개는 응답기와 같은 python 으로 바로 띄우고(`uv run` 을 거치면 붙는 데 약 60초), `MCP_CONNECTION_NONBLOCKING=false`·`MCP_TIMEOUT=60000` 으로 연결을 기다리게 한다(2026-12-13: 기다리지 않으면 첫 턴에 도구가 0개) |
+| 모델 호출 | `claude -p <지시문> --model sonnet --tools "" --strict-mcp-config --mcp-config <설정> --allowedTools <MCP 7개> --restricted --json-schema <스키마> --output-format stream-json --verbose --no-session-persistence`. Claude Code 로그인(구독)을 쓴다. API 키·`--bare`·`--dangerously-skip-permissions` 는 쓰지 않는다. MCP 서버 3개는 응답기와 같은 python 으로 바로 띄우고(`uv run` 을 거치면 붙는 데 약 60초), `MCP_CONNECTION_NONBLOCKING=false`·`MCP_TIMEOUT=120000` 으로 연결을 기다리게 한다(2026-12-13: 기다리지 않으면 첫 턴에 도구가 0개. 2026-12-14: PC 가 느릴 때 60초로는 1~2개가 못 붙어 120초로) |
 | 모델이 가진 것 | MCP 읽기 도구 7개뿐. 셸·파일·Slack 도구는 없다. 그 밖의 도구를 부르면 그 조사는 버린다(`boundary`) |
 | Slack 에 쓰는 것 | 모델이 아니라 응답기 코드다(외부 알림). 그래서 'MCP 에 쓰기 도구를 만들지 않는다'와 부딪히지 않는다 |
 | 비밀값 | 웹훅은 환경변수 `SLACK_AI_WEBHOOK` 에서만 읽는다. 응답기는 `.env` 를 열지 않고, `claude`·MCP 서버를 띄울 때 이 값을 넘기지 않는다 |
 | 근거 대조 | 모델이 낸 근거 인용(6글자 이상)이 그 도구의 실제 결과에 있는지 본다. 없으면 버리고, 근거가 남지 않은 원인 후보도 버린다. 버린 수는 보고에 적힌다 |
-| 한도 | 시간당 4번, 하루 10번(KST), 조사 1회 150초. 60초 안에 시작한 알람은 한 조사로 묶는다. 넘친 것은 조사하지 않고 한 줄 안내만 올린다 |
+| 한도 | 시간당 4번, 하루 10번(KST), 조사 1회 240초(MCP 연결 대기 최대 120초 포함). 60초 안에 시작한 알람은 한 조사로 묶는다. 넘친 것은 조사하지 않고 한 줄 안내만 올린다 |
 | 기록 | `%LOCALAPPDATA%\margin-watch\responder\`: `responder.log`, `runs-YYYY-MM.jsonl`(조사마다 한 줄: 알람, 결과, 턴, 걸린 시간), `state.json`(이미 본 알람, 7일) |
 
 ### 켜기 (사용자가 한 번)

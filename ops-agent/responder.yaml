@@ -20,7 +20,7 @@ queue_max: 3                 # 조사 하나가 도는 동안 기다릴 수 있�
 max_per_hour: 4              # 조사 상한(개발과 같은 5시간 한도를 나눠 쓴다). 넘으면 '상한' 한 줄(시간당 1번)
 max_per_day: 10              # KST 날짜 기준
 late_minutes: 30             # 처음 본 때가 시작 뒤 이만큼 지났으면(절전에서 깨어남 등) 조사하지 않고 '늦어서 생략' 한 줄
-timeout_seconds: 150         # 조사 1회 시간 제한. 넘으면 프로세스 트리째 끝내고 1회 다시 요청
+timeout_seconds: 240         # 조사 1회 시간 제한. 넘으면 프로세스 트리째 끝내고 1회 다시 요청. MCP 연결 대기(최대 120초)를 포함한다(2026-12-14)
 lookback_minutes: 30         # 조사 구간 = 가장 이른 시작 - 이만큼 ~ 지금(최대 360분)
 min_post_delay_seconds: 35   # 시작 뒤 이만큼은 올리지 않는다: Alertmanager 의 group_wait(30초) 뒤에 원래 알람이 먼저 가게
 runbook_base: https://github.com/CloakingGhost/futures-risk-ops/blob/main/docs/runbooks/
