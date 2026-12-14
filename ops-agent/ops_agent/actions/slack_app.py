@@ -5,6 +5,7 @@
   SLACK_BOT_TOKEN          봇 토큰(chat:write). 승인 메시지 게시·고치기용
   SLACK_APPROVALS_CHANNEL  승인 채널 ID. 이 채널에서 온 클릭만 인정
   SLACK_MEMBER_ID          승인자 멤버 ID. 이 사람의 클릭만 인정
+앱 토큰 회전을 켠 앱이면 SLACK_APP_REFRESH_TOKEN·SLACK_CLIENT_ID·SLACK_CLIENT_SECRET 도 넘긴다(slack_token.py).
 
 slack-check 는 연결 확인용이다(U5 S1(b)): 합성 메시지 1건에 버튼 2개를 달아 올리고, 클릭 1회를 받아
 필요한 값(user·channel·message ts·메시지를 올린 봇·버튼 값)이 오는지 보고, 메시지를 결과 줄로 고친다. 클러스터는 건드리지 않는다.
@@ -364,6 +365,10 @@ class SlackReceiver:
     def start(self) -> None:
         self.socket.connect()
 
+    def use_app_token(self, token: str) -> None:
+        """갱신한 앱 토큰을 다음 재연결부터 쓴다. 지금 연결은 끊지 않는다(살아 있는 토큰은 두 개까지)."""
+        self.socket.app_token = token
+
     def close(self) -> None:
         self.socket.close()
 
@@ -399,6 +404,7 @@ class SlackRuntime:
     receiver: SlackReceiver
     bot_id: str
     settings: SlackSettings
+    keeper: Any = None  # slack_token.TokenKeeper(회전 토큰일 때만)
 
 
 def connect_runtime(settings: SlackSettings) -> SlackRuntime:

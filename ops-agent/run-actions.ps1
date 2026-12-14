@@ -6,6 +6,8 @@
 # 하는 일(run-responder.ps1 과 같은 방식):
 #   1) .env 에서 아래 네 이름으로 시작하는 줄만 하나씩 읽어 이 프로세스의 환경변수로만 넣는다.
 #      SLACK_APP_TOKEN, SLACK_BOT_TOKEN, SLACK_APPROVALS_CHANNEL, SLACK_MEMBER_ID
+#      앱 토큰 회전용 SLACK_APP_REFRESH_TOKEN, SLACK_CLIENT_ID, SLACK_CLIENT_SECRET 는 있으면 함께 넘긴다
+#      (셋 다 있거나 셋 다 없어야 한다. 실행기가 12시간마다 앱 토큰을 갱신하고 새 값은 <DataDir> 에만 쓴다).
 #      사용자·시스템 환경변수(setx)에 저장하지 않고, 값은 화면·로그 어디에도 쓰지 않는다. 다른 줄(키 등)은 읽지 않는다.
 #   2) 실행기를 별도 가상환경(<DataDir>\venv)에서 띄운다. 저장소의 ops-agent\.venv 를 잡지 않는다.
 #   3) 실행기의 데이터(요청·감사 로그·받은편지함·KILL)는 <DataDir> 에, 로그는 <DataDir>\actions.log 에 둔다(영어, 값 없음).
@@ -23,6 +25,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $Names = @('SLACK_APP_TOKEN', 'SLACK_BOT_TOKEN', 'SLACK_APPROVALS_CHANNEL', 'SLACK_MEMBER_ID')
+$RotationNames = @('SLACK_APP_REFRESH_TOKEN', 'SLACK_CLIENT_ID', 'SLACK_CLIENT_SECRET')
 
 $opsAgent = $PSScriptRoot
 if (-not $EnvFile) { $EnvFile = Join-Path (Split-Path $opsAgent -Parent) '.env' }
@@ -78,6 +81,12 @@ if (-not (Test-Path -LiteralPath $EnvFile -PathType Leaf)) {
 }
 $lines = @(Get-Content -LiteralPath $EnvFile -Encoding UTF8)
 $values = @{}
+$present = @($RotationNames | Where-Object { $n = $_; @($lines | Where-Object { $_ -match "^\s*$n\s*=" }).Count -gt 0 })
+if ($present.Count -ne 0 -and $present.Count -ne $RotationNames.Count) {
+    Write-Log "token rotation needs all of $($RotationNames -join ', ') in $EnvFile (found $($present -join ', '))"
+    exit 2
+}
+if ($present.Count -eq $RotationNames.Count) { $Names = $Names + $RotationNames }
 foreach ($name in $Names) {
     $found = @($lines | Where-Object { $_ -match "^\s*$name\s*=" })
     if ($found.Count -ne 1) {
@@ -95,7 +104,7 @@ foreach ($name in $Names) {
     $values[$name] = $value
 }
 foreach ($name in $Names) { [Environment]::SetEnvironmentVariable($name, $values[$name], 'Process') }
-Remove-Variable values, value, found, lines
+Remove-Variable values, value, found, lines, present
 
 Stop-PreviousActions | Out-Null
 $env:UV_PROJECT_ENVIRONMENT = Join-Path $DataDir 'venv'

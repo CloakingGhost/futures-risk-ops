@@ -154,16 +154,58 @@ def _list(store: Store) -> int:
     return 0
 
 
-def slack_runtime(disabled: bool) -> Any:
+def token_keeper(settings: Any, data_dir: Path, now: datetime, refresher: Any = None) -> Any:
+    """회전 토큰이면 TokenKeeper 를 만들고, 필요하면 붙기 전에 갱신한다. 회전 설정이 없으면 None.
+
+    갱신이 실패해도 Slack 을 끄지 않는다: 가진 토큰으로 붙어 보고, 루프가 10분 뒤 다시 갱신한다."""
+    from ops_agent.actions import slack_token
+
+    rotation = slack_token.read_rotation()
+    if rotation is None:
+        return None
+    kwargs = {"refresher": refresher} if refresher is not None else {}
+    keeper = slack_token.TokenKeeper(rotation, settings.app_token, data_dir, **kwargs)
+    if keeper.due(now):
+        try:
+            keeper.refresh(now)
+        except slack_token.TokenRotationError as error:
+            log.error("slack token rotation failed at start: %s", error)
+    return keeper
+
+
+def rotate_if_due(slack: Any, now: datetime) -> None:
+    """루프에서 부른다. 만료가 가까우면 새 토큰을 받아 다음 재연결부터 쓰게 한다."""
+    keeper = getattr(slack, "keeper", None) if slack is not None else None
+    if keeper is None or not keeper.due(now):
+        return
+    from ops_agent.actions.slack_token import TokenRotationError
+
+    try:
+        slack.receiver.use_app_token(keeper.refresh(now))
+    except TokenRotationError as error:
+        log.error("slack token rotation failed: %s; retrying in 10 minutes (CLI approval still works)", error)
+
+
+def slack_runtime(disabled: bool, data_dir: Path | None = None, now: datetime | None = None) -> Any:
     """Slack 을 붙인다. 설정이 없거나 연결이 안 되면 None(그래도 실행기는 CLI 승인으로 돈다)."""
     if disabled:
         log.info("slack disabled by --no-slack; approve with the CLI")
         return None
-    from ops_agent.actions import slack_app
+    from dataclasses import replace
+
+    from ops_agent.actions import slack_app, slack_token
 
     try:
-        runtime = slack_app.connect_runtime(slack_app.read_settings())
+        settings = slack_app.read_settings()
+        keeper = token_keeper(settings, data_dir, now) if data_dir is not None and now is not None else None
+        if keeper is not None:
+            settings = replace(settings, app_token=keeper.app_token)
+        runtime = slack_app.connect_runtime(settings)
+        runtime.keeper = keeper
         runtime.receiver.start()
+    except slack_token.TokenRotationError as error:
+        log.warning("slack disabled: %s; approve with the CLI", error)
+        return None
     except slack_app.SlackSetupError as error:
         log.warning("slack disabled: %s; approve with the CLI", error)
         return None
@@ -229,7 +271,7 @@ def main(argv: list[str] | None = None, *, clock: Callable[[], datetime] = utc_n
         return 0
 
     cfg = config_mod.load(args.config)
-    slack = slack_runtime(args.no_slack)
+    slack = slack_runtime(args.no_slack, store.data_dir, clock())
     try:
         daemon = build_daemon(cfg, store, clock, slack)
     except AuditError as error:
@@ -249,6 +291,7 @@ def main(argv: list[str] | None = None, *, clock: Callable[[], datetime] = utc_n
                     log.info("slack click: %s", dispatch_click(daemon, payload))
             daemon.process_inbox()
             if time.monotonic() - last_sweep >= cfg.sweep_seconds or args.once:
+                rotate_if_due(slack, clock())
                 daemon.sweep()
                 last_sweep = time.monotonic()
             if args.once:

@@ -60,13 +60,18 @@ Get-Command kubectl -ErrorAction Stop | Out-Null
 $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 $arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}"' -f $wrapper
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arguments -WorkingDirectory $PSScriptRoot
-$trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+$logon = New-ScheduledTaskTrigger -AtLogOn -User $user
+# 5분마다 다시 띄우기(2026-12-15). 로그온 뒤 꺼지면(0xC000013A 로 두 번 확인, 원인 미확인) RestartCount 는 다시 띄우지 않는다.
+# MultipleInstances IgnoreNew 라 도는 중이면 아무 일도 하지 않고, 꺼져 있을 때만 새로 띄운다.
+$watchdog = New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Minutes 5) `
+    -RepetitionDuration (New-TimeSpan -Days 3650)
+$trigger = @($logon, $watchdog)
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
 # ExecutionTimeLimit 0 = 시간 제한 없음(상주). 같은 작업이 이미 돌면 새로 띄우지 않는다
 $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) `
     -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-if ($PSCmdlet.ShouldProcess($TaskName, "register at-logon task for $user")) {
+if ($PSCmdlet.ShouldProcess($TaskName, "register at-logon task (re-started every 5 minutes if it stopped) for $user")) {
     Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings `
         -Description 'margin-watch alert responder: investigates firing alerts with claude -p (read-only MCP) and posts to Slack' -Force | Out-Null
-    Write-Output "registered: $TaskName (at logon of $user; start now with: Start-ScheduledTask -TaskName $TaskName)"
+    Write-Output "registered: $TaskName (at logon of $user, re-started within 5 minutes if it stops; start now with: Start-ScheduledTask -TaskName $TaskName)"
 }
