@@ -67,7 +67,8 @@ class LogNotifier:
         return None
 
     def update_request(self, request: Request, message: dict[str, str] | None, text: str) -> None:
-        log.info("request %s: %s", request.id, text)
+        # text 는 Slack 에 쓰는 한국어 문구다. 로그는 영어만(Windows 콘솔 인코딩) — 결과는 Daemon 이 따로 남긴다
+        log.info("request %s: message update skipped (slack disabled)", request.id)
 
     def notice(self, text: str) -> None:
         log.info("notice: %s", text)
@@ -163,6 +164,11 @@ class Daemon:
     def approve(self, request_id: str, who: Approver) -> Outcome:
         found = self._pending(request_id)
         if isinstance(found, str):
+            if found in ("already_used", "not_pending"):
+                # 이미 끝났거나 진행 중인 요청에 늦게 온 클릭(여러 번 누름 등). 상태를 바꾸지 않는 사건으로만 남긴다.
+                # 'denied' 로 쓰면 끝 상태(executed_dry_run 등)를 덮어쓴다(2026-12-14 U5 S7 에서 확인: 3번 눌러 state=denied)
+                line = self.audit.append("approval_refused", actor=who.actor, request_id=request_id, reason=found)
+                return Outcome("denied", found, line)
             # 모르는 요청 ID 는 감사 줄에 그대로 쓰지 않는다(모양이 맞을 때만)
             rid = request_id if isinstance(request_id, str) and REQUEST_ID.fullmatch(request_id) else None
             line = self.audit.append("denied", actor=who.actor, request_id=rid, reason=found)
@@ -183,6 +189,9 @@ class Daemon:
                 self.notifier.update_request(request, message, f"거절됨({reason}) · 감사 {AuditLog.anchor(line)}")
             return Outcome("denied", reason, line)
         approved = self.audit.append("approved", actor=who.actor, request_id=request.id, request_hash=request.hash)
+        # 실행 직전 확인·실행·사후 확인에 몇 초~십몇 초가 걸린다. 그동안 버튼이 남아 있으면 다시 누르게 되므로
+        # 먼저 버튼을 닫고 '승인됨, 실행 중'으로 바꾼다(2026-12-14 S7: 첫 클릭부터 결과까지 12초, 그 사이 2번 더 누름)
+        self.notifier.update_request(request, message, f"승인됨 · 실행 직전 확인과 실행 중 · 감사 {AuditLog.anchor(approved)}")
         try:
             outcome = self.executor.execute(grant(request, approved))
         except GrantError:
@@ -193,6 +202,7 @@ class Daemon:
             text += f"({outcome.reason})"
         anchor = f" · 감사 {AuditLog.anchor(outcome.line)}" if outcome.line else ""
         self.notifier.update_request(request, message, f"{text}{anchor}")
+        log.info("request %s: %s%s", request.id, outcome.status, f" ({outcome.reason})" if outcome.reason else "")
         return outcome
 
     def reject(self, request_id: str, who: Approver) -> Outcome:
@@ -221,6 +231,7 @@ class Daemon:
                 continue
             line = self.audit.append("expired", actor="executor", request_id=request_id)
             self.notifier.update_request(stored[0], stored[1], f"만료됨 · 감사 {AuditLog.anchor(line)}")
+            log.info("request %s: expired", request_id)
             expired += 1
         return expired
 

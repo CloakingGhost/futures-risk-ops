@@ -5,7 +5,8 @@ from __future__ import annotations
 import pytest
 from actions_support import World
 
-from ops_agent.actions.service import Approver
+from ops_agent.actions.service import Approver, LogNotifier
+from ops_agent.actions.store import state_of
 
 
 @pytest.fixture
@@ -57,8 +58,10 @@ def test_sweep_expires_pending_requests_once(world):
     assert world.daemon.sweep() == 0
     assert world.events(request.id)[-1] == "expired"
     assert "만료" in world.updates[-1][1]
-    # 만료 뒤의 승인은 거절
+    # 만료 뒤의 승인은 거절, 끝 상태는 그대로
     assert world.daemon.approve(request.id, world.slack_click(request.id)).reason == "already_used"
+    assert world.events(request.id)[-1] == "approval_refused"
+    assert state_of(world.audit.lines(), request.id) == "expired"
 
 
 def test_reject_closes_the_request(world):
@@ -66,6 +69,34 @@ def test_reject_closes_the_request(world):
     assert world.daemon.reject(request.id, world.slack_click(request.id)).status == "rejected"
     assert world.daemon.approve(request.id, world.slack_click(request.id)).reason == "already_used"
     assert world.write.calls == []
+    assert state_of(world.audit.lines(), request.id) == "rejected"
+
+
+def test_repeated_approve_clicks_run_once_and_keep_the_final_state(world):
+    # 2026-12-14 U5 S7: 승인을 3번 눌렀더니 실행은 1번이었지만 늦은 클릭의 'denied' 가 끝 상태를 덮어썼다
+    request = world.propose(drill=True)
+    assert world.daemon.approve(request.id, world.slack_click(request.id)).status == "executed_dry_run"
+    for _ in range(2):
+        assert world.daemon.approve(request.id, world.slack_click(request.id)).reason == "already_used"
+    assert len(world.write.calls) == 1
+    assert state_of(world.audit.lines(), request.id) == "executed_dry_run"
+    assert world.events(request.id)[-2:] == ["approval_refused", "approval_refused"]
+    assert "denied" not in world.events(request.id)
+
+
+def test_approve_closes_the_buttons_before_running(world):
+    request = world.propose(drill=True)
+    world.daemon.approve(request.id, world.slack_click(request.id))
+    texts = [text for rid, text in world.updates if rid == request.id]
+    assert texts[0].startswith("승인됨") and "실행 중" in texts[0]
+    assert texts[-1].startswith("시험: 서버 dry-run")
+
+
+def test_log_lines_stay_english_when_slack_is_off(caplog):
+    caplog.set_level("INFO", logger="ops_agent.actions")
+    request = type("R", (), {"id": "0123abcd"})()
+    LogNotifier().update_request(request, None, "만료됨 · 감사 #1 abc")
+    assert caplog.records and all(record.getMessage().isascii() for record in caplog.records)
 
 
 def test_stop_cancels_pending_requests_and_only_the_cli_can_resume(world):
