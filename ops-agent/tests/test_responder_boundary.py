@@ -145,4 +145,9 @@ def test_child_environment_makes_claude_wait_for_the_mcp_servers():
     # 기다리지 않으면 첫 턴에 MCP 도구가 0개다(2026-12-13 U5 S7, Claude Code 2.1.346). 바깥 값보다 이 값이 이긴다
     env = investigate.child_env({"MCP_CONNECTION_NONBLOCKING": "true", "MCP_TIMEOUT": "1"})
     assert env["MCP_CONNECTION_NONBLOCKING"] == "false"
-    assert int(env["MCP_TIMEOUT"]) >= 60000
+    assert int(env["MCP_TIMEOUT"]) >= 120000
+
+
+def test_investigation_time_limit_leaves_room_after_waiting_for_the_mcp_servers():
+    # 연결 대기를 다 쓴 뒤에도 모델이 조사할 시간이 2분은 남아야 한다(2026-12-14, 느린 PC 에서 서버 연결에 60초 넘게 걸림)
+    assert load().timeout_seconds - investigate.MCP_TIMEOUT_SECONDS >= 120
