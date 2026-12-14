@@ -16,6 +16,7 @@ KIS(한국투자증권) Open API로 **코스피200 선물·옵션 시세를 수�
    - DB 계정(`POSTGRES_USER`, `POSTGRES_PASSWORD`)도 같은 방식으로 환경변수에서만 읽는다.
    - 응답기(`ops-agent` 의 `ops_agent.responder`)의 Slack 웹훅도 환경변수 `SLACK_AI_WEBHOOK` 에서만 읽는다(2026-12-12 추가). 값은 `.env` 에 두고, 예약 작업 래퍼 `ops-agent/run-responder.ps1` 이 그 한 줄만 자기 프로세스 환경에 넣는다. 응답기는 `.env` 를 열지 않고, `claude`·MCP 서버에 이 값을 넘기지 않는다.
    - 조치 실행기(`ops_agent.actions`, U5)의 Slack 값 `SLACK_APP_TOKEN`·`SLACK_BOT_TOKEN`·`SLACK_APPROVALS_CHANNEL`·`SLACK_MEMBER_ID` 도 환경변수에서만 읽는다(2026-12-13 추가). 예약 작업 래퍼 `ops-agent/run-actions.ps1` 이 이 네 줄만 자기 프로세스 환경에 넣는다. 실행기는 값을 출력·기록하지 않는다.
+   - 앱 토큰 회전용 `SLACK_APP_REFRESH_TOKEN`·`SLACK_CLIENT_ID`·`SLACK_CLIENT_SECRET` 도 같은 래퍼가 넘긴다(2026-12-15 사용자 결정, 셋 다 있을 때만). 회전 토큰은 12시간이면 만료되고 refresh 토큰은 일회용이라, 실행기가 갱신해 받은 새 토큰 쌍만 **예외로** 저장소 밖 `%LOCALAPPDATA%\margin-watch\actions\slack-app-token.json` 에 쓴다(`ops_agent/actions/slack_token.py`). `.env` 는 고치지 않고, 이 파일 값도 출력·기록하지 않는다. 비밀값을 파일에 쓰는 곳을 더 늘리지 않는다.
    - 시뮬레이터는 키가 필요 없다. 시뮬레이터를 쓸 때 실제 키를 넣지 않는다.
 3. **실제 시세 캡처를 저장소와 공개 게시물에 넣지 않는다.** KIS에서 실제로 받은 메시지·화면 캡처·덤프를 커밋, 테스트 리소스, 문서 예시, 이슈·PR 첨부, 블로그·영상으로 올리지 않는다. 테스트와 문서의 데이터는 `simulator` 가 만든 값이나 손으로 만든 합성값만 쓰고, 합성이라고 표시한다.
    - **비밀값 모양의 합성값(키·토큰·비밀번호·웹훅 등)에는 값 안에 대문자 `FAKE` 를 넣는다**(예: `token=FAKETOKEN01`, `KIS_APP_SECRET=FAKEVALUE77`). gitleaks 는 `.gitleaks.toml` 에서 `FAKE` 가 든 값만 예외로 둔다. 무작위처럼 보이는 합성값을 `FAKE` 없이 커밋하면 CI `secrets` 가 실패하고, 이력에 남아 다음 커밋으로 고쳐도 그 PR 은 계속 실패한다(2026-12-11 PR #35). 예외 키워드·경로를 더 늘리지 않는다([docs/ci.md](docs/ci.md) 'gitleaks 가 찾았을 때').

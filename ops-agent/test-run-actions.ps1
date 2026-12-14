@@ -11,6 +11,11 @@ $synthetic = [ordered]@{
     SLACK_APPROVALS_CHANNEL = 'CFAKE00001'
     SLACK_MEMBER_ID = 'UFAKE00001'
 }
+$rotation = [ordered]@{
+    SLACK_APP_REFRESH_TOKEN = 'FAKEREFRESH01'
+    SLACK_CLIENT_ID = 'FAKECLIENTID01'
+    SLACK_CLIENT_SECRET = 'FAKECLIENTSECRET01'
+}
 
 # 가짜 uv: 받은 인자와, 환경변수가 기대한 값인지(참·거짓)만 적는다. 값 자체는 적지 않는다
 $fakeUv = Join-Path $root 'fake-uv.ps1'
@@ -20,6 +25,9 @@ $record = [ordered]@{
     values_match = ($env:SLACK_APP_TOKEN -eq 'FAKEAPPVALUE01' -and $env:SLACK_BOT_TOKEN -eq 'FAKEBOTVALUE01' -and
                     $env:SLACK_APPROVALS_CHANNEL -eq 'CFAKE00001' -and $env:SLACK_MEMBER_ID -eq 'UFAKE00001')
     other_key_set = [bool]$env:FAKE_OTHER_KEY
+    rotation_match = ($env:SLACK_APP_REFRESH_TOKEN -eq 'FAKEREFRESH01' -and $env:SLACK_CLIENT_ID -eq 'FAKECLIENTID01' -and
+                      $env:SLACK_CLIENT_SECRET -eq 'FAKECLIENTSECRET01')
+    rotation_set = [bool]($env:SLACK_APP_REFRESH_TOKEN -or $env:SLACK_CLIENT_ID -or $env:SLACK_CLIENT_SECRET)
     webhook_set = [bool]$env:SLACK_AI_WEBHOOK
     uv_env = $env:UV_PROJECT_ENVIRONMENT
 }
@@ -33,9 +41,11 @@ function Check([string]$what, [bool]$ok) {
 }
 function Clear-Names {
     Remove-Item Env:SLACK_APP_TOKEN, Env:SLACK_BOT_TOKEN, Env:SLACK_APPROVALS_CHANNEL, Env:SLACK_MEMBER_ID,
-        Env:SLACK_AI_WEBHOOK, Env:UV_PROJECT_ENVIRONMENT, Env:FAKE_OTHER_KEY -ErrorAction SilentlyContinue
+        Env:SLACK_AI_WEBHOOK, Env:UV_PROJECT_ENVIRONMENT, Env:FAKE_OTHER_KEY, Env:SLACK_APP_REFRESH_TOKEN,
+        Env:SLACK_CLIENT_ID, Env:SLACK_CLIENT_SECRET -ErrorAction SilentlyContinue
 }
 function Good-Lines { return @($synthetic.Keys | ForEach-Object { "$_=$($synthetic[$_])" }) }
+function Rotation-Lines { return @($rotation.Keys | ForEach-Object { "$_=$($rotation[$_])" }) }
 function Invoke-Case([string]$name, [string[]]$lines) {
     Write-Host "== $name"
     $dir = Join-Path $root ([guid]::NewGuid().ToString('N'))
@@ -50,7 +60,7 @@ function Invoke-Case([string]$name, [string[]]$lines) {
     $logText = if (Test-Path -LiteralPath $logFile) { Get-Content -LiteralPath $logFile -Raw } else { '' }
     $record = if (Test-Path -LiteralPath $env:FAKE_RECORD) { Get-Content -LiteralPath $env:FAKE_RECORD -Raw | ConvertFrom-Json } else { $null }
     $shown = $false
-    foreach ($value in $synthetic.Values) { if (($output + $logText).Contains($value)) { $shown = $true } }
+    foreach ($value in @($synthetic.Values) + @($rotation.Values)) { if (($output + $logText).Contains($value)) { $shown = $true } }
     Check 'no value shows in output or log' (-not $shown)
     return [pscustomobject]@{ Code = $code; Record = $record; Dir = $dir; Log = $logText }
 }
@@ -60,6 +70,7 @@ $r = Invoke-Case 'four lines: passed only to this process, separate venv, data d
 Check 'exit 0' ($r.Code -eq 0)
 Check 'the executor saw all four values' ($r.Record.values_match -eq $true)
 Check 'no other line was loaded (not even the responder webhook)' ($r.Record.other_key_set -eq $false -and $r.Record.webhook_set -eq $false)
+Check 'no rotation values when .env has none' ($r.Record.rotation_set -eq $false)
 Check 'separate venv under the data dir' ($r.Record.uv_env -eq (Join-Path (Join-Path $r.Dir 'data') 'venv'))
 Check 'runs the executor daemon' ((@($r.Record.args) -join ' ') -match '^run --frozen --directory .+ python -m ops_agent\.actions --data-dir .+data --log-file .+actions\.log run --once$')
 
@@ -82,6 +93,18 @@ foreach ($case in @(
     $r = Invoke-Case "refused: $($case.name)" $case.lines
     Check 'exit 2' ($r.Code -eq 2)
     Check 'the executor was not started' ($null -eq $r.Record)
+}
+
+$r = Invoke-Case 'token rotation: the three rotation lines are passed too' ((Good-Lines) + (Rotation-Lines))
+Check 'exit 0' ($r.Code -eq 0)
+Check 'the executor saw the four values and the three rotation values' ($r.Record.values_match -eq $true -and $r.Record.rotation_match -eq $true)
+
+foreach ($name in $rotation.Keys) {
+    $partial = (Good-Lines) + @((Rotation-Lines) | Where-Object { -not $_.StartsWith("$name=") })
+    $r = Invoke-Case "refused: rotation without $name" $partial
+    Check 'exit 2' ($r.Code -eq 2)
+    Check 'the executor was not started' ($null -eq $r.Record)
+    Check 'the log names what is missing (not the values)' ($r.Log -match 'ERROR token rotation needs all of')
 }
 
 # 이전 실행기 끝내기: 명령줄에 모듈 이름과 같은 로그 경로가 든 가짜 프로세스를 띄워 둔다

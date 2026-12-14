@@ -194,6 +194,8 @@ PC CLI propose ──────┴→ inbox → 실행기(mw-actions) ──�
 | 시험 요청 | `--drill` 또는 시험 알람에서 나온 제안은 `--dry-run=server` 로만(클러스터 안 바뀜) |
 | 감사 로그 | `%LOCALAPPDATA%\margin-watch\actions\audit-YYYY-MM.jsonl`. 줄마다 앞 줄 해시. Slack 결과 줄에 `감사 #순번 해시12`(PC 밖 고정점) |
 | 비밀값 | `.env` 의 `SLACK_APP_TOKEN`·`SLACK_BOT_TOKEN`·`SLACK_APPROVALS_CHANNEL`·`SLACK_MEMBER_ID` 네 줄만 래퍼가 넘긴다. 값은 출력·기록하지 않는다 |
+| 앱 토큰 회전 | 앱 토큰이 `xoxe.xapp-`(회전, 12시간 만료)이면 `SLACK_APP_REFRESH_TOKEN`·`SLACK_CLIENT_ID`·`SLACK_CLIENT_SECRET` 도 넣는다. 실행기가 시작할 때와 만료 2시간 전에 `oauth.v2.access` 로 갱신하고, 새 토큰 쌍은 `<데이터 폴더>\slack-app-token.json` 에만 쓴다(`.env` 는 그대로). 지금 연결은 끊지 않고 다음 재연결부터 새 토큰을 쓴다. 실패하면 10분 뒤 다시 하고, 그동안은 CLI 승인. Slack 에서 토큰을 새로 받아 `.env` 의 refresh 토큰을 바꾸면 저장 파일을 버리고 `.env` 에서 다시 시작한다(`ops_agent/actions/slack_token.py`) |
+| 다시 띄우기 | 예약 작업 `mw-actions`·`mw-responder` 는 로그온 때 시작하고, 꺼져 있으면 5분 안에 다시 띄운다(2026-12-14 두 번 `0xC000013A` 로 조용히 꺼짐, 원인 미확인). 도는 중이면 아무 일도 하지 않는다 |
 
 ### 켜기 (사용자가 한 번)
 
