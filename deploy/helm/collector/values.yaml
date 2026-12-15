@@ -9,7 +9,12 @@ image:
   pullPolicy: Never
 
 # kis: KIS 실전, kis-paper: 모의투자. 시뮬레이터(default)는 클러스터에서 쓰지 않는다.
+# replay: 리플레이 네임스페이스 전용(U6, deploy/replay/values/collector.yaml). KIS Secret 을 참조하지 않고 replay.wsUrl 에 붙는다.
 profile: kis
+
+# profile=replay 일 때만 쓴다
+replay:
+  wsUrl: ""
 
 # Secret 은 이름만 받는다. 값은 이 차트에 없다(절대 규칙 2). 실제 Secret 은 Day 8 스크립트가 만든다.
 secrets:

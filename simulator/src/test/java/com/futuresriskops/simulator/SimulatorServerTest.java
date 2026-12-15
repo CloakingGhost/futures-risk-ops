@@ -629,4 +629,47 @@ class SimulatorServerTest {
         String hour = H0IFCNT0.parseFrame(trade.text).get(Field.BSOP_HOUR);
         assertTrue(hour.startsWith("0844"), hour);
     }
+
+    @Test
+    void sourceCanSetTheGapAndEndTheFeed() throws Exception {
+        // U6 리플레이어용 기본 메서드: 소스가 간격을 정하고(rate 무시), 다 보내면 송출이 멈춘다. null 은 '이번엔 없음'
+        String[] values = new String[H0IFCNT0.FIELD_COUNT];
+        java.util.Arrays.fill(values, "0");
+        values[Field.FUTS_SHRN_ISCD.ordinal()] = "GAP1";
+        H0IFCNT0.Record fixed = new H0IFCNT0.Record(values);
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        SimulatorConfig cfg = SimulatorConfig.load(new String[] {
+                "--server.port=0", "--rate.ticks-per-second=0.01", "--pingpong.interval-seconds=0"}, Map.of());
+        SimulatorServer s = new SimulatorServer(cfg, java.time.Clock.system(SimulatorServer.KST),
+                symbol -> new com.futuresriskops.simulator.market.TradeSource() {
+                    @Override
+                    public String symbol() {
+                        return symbol;
+                    }
+
+                    @Override
+                    public H0IFCNT0.Record next(java.time.LocalTime now) {
+                        int n = calls.incrementAndGet();
+                        return n == 2 ? null : fixed; // 두 번째는 건너뜀
+                    }
+
+                    @Override
+                    public java.util.OptionalLong nextDelayNanos() {
+                        return java.util.OptionalLong.of(TimeUnit.MILLISECONDS.toNanos(20));
+                    }
+
+                    @Override
+                    public boolean finished() {
+                        return calls.get() >= 5;
+                    }
+                });
+        s.start();
+        servers.add(s);
+        TestClient c = connect(s);
+        c.subscribe("GAP1");
+        // rate 0.01/s 이면 100초에 한 번이지만 소스가 20ms 를 정했으므로 1초 안에 다 온다
+        long trades = c.collectFor(1500).stream().filter(m -> isTrade(m.text)).count();
+        assertEquals(4, trades);
+        assertEquals(5, calls.get());
+    }
 }

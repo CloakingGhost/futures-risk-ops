@@ -83,6 +83,8 @@ jobs:
         run: bash deploy/gitops/check.sh && bash deploy/gitops/test-check.sh
       - name: deploy/argocd/check.sh (Argo CD project, windows, Applications)
         run: bash deploy/argocd/check.sh && bash deploy/argocd/test-check.sh
+      - name: deploy/replay/check.sh (replay environment, fake kubectl, synthetic data)
+        run: bash deploy/replay/check.sh
 
   ops-agent:
     runs-on: ubuntu-24.04

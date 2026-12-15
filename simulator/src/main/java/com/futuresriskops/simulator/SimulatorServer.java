@@ -250,14 +250,23 @@ public final class SimulatorServer implements WebSocketServer.Listener, AutoClos
 
         private void tick(long dueNanos) {
             try {
-                publish(model.next(LocalTime.now(clock)));
+                H0IFCNT0.Record trade = model.next(LocalTime.now(clock));
+                if (trade != null) {
+                    publish(trade);
+                }
             } catch (RuntimeException e) {
                 LOG.log(System.Logger.Level.ERROR, "tick failed for " + symbol, e);
             } finally {
-                double mean = 1e9 / cfg.rate().ticksPerSecond();
-                double jitter = cfg.rate().jitter();
-                long interval = (long) (mean * (1 + jitter * (2 * rng.nextDouble() - 1)));
-                scheduleNext(dueNanos + Math.max(1, interval));
+                if (model.finished()) {
+                    LOG.log(System.Logger.Level.INFO, "feed finished for " + symbol);
+                } else {
+                    long interval = model.nextDelayNanos().orElseGet(() -> {
+                        double mean = 1e9 / cfg.rate().ticksPerSecond();
+                        double jitter = cfg.rate().jitter();
+                        return (long) (mean * (1 + jitter * (2 * rng.nextDouble() - 1)));
+                    });
+                    scheduleNext(dueNanos + Math.max(1, interval));
+                }
             }
         }
 

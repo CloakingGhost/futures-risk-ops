@@ -1,0 +1,56 @@
+# 리플레이어(D7, replayer 모듈). 이미지에는 재생 파일이 없다: up.sh 가 kubectl exec -i 로 /data 에 넣고, 리플레이어는 파일이 생길 때까지 기다린다.
+# /data 는 emptyDir 라서 파드가 지워지면 파일도 사라진다(실제 체결 파일을 클러스터에 남기지 않는다). 다시 띄우면 up.sh --data 로 다시 넣는다.
+# 배속·일시정지는 파드 안 127.0.0.1:18090 의 제어 HTTP 로(chaos/replay-burst.sh, README '배속 바꾸기').
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: replayer
+  namespace: margin-watch-replay
+  labels:
+    app.kubernetes.io/name: replayer
+    app.kubernetes.io/part-of: margin-watch-replay
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: replayer
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: replayer
+        app.kubernetes.io/part-of: margin-watch-replay
+    spec:
+      containers:
+        - name: replayer
+          image: futures-risk-ops-replayer:local
+          imagePullPolicy: Never
+          env:
+            - { name: TZ, value: Asia/Seoul }
+            - { name: REPLAY_SPEED, value: "1" }
+            - { name: JAVA_TOOL_OPTIONS, value: "-XX:MaxRAMPercentage=60" }
+          ports:
+            - { name: ws, containerPort: 18080 }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+          resources:
+            requests: { memory: 96Mi }
+            limits: { memory: 128Mi }
+      volumes:
+        - name: data
+          emptyDir:
+            sizeLimit: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: replayer
+  namespace: margin-watch-replay
+  labels:
+    app.kubernetes.io/name: replayer
+spec:
+  selector:
+    app.kubernetes.io/name: replayer
+  ports:
+    - { name: ws, port: 18080, targetPort: ws }

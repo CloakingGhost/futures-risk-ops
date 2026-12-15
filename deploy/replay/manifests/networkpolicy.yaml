@@ -1,0 +1,67 @@
+# 리플레이 네임스페이스의 네트워크(D2). 기본은 들고 나는 것 모두 막고, 아래만 연다.
+#   나가는 것: 같은 네임스페이스, kube-dns(53). 실데이터 postgres·KIS·인터넷으로는 못 나간다.
+#   들어오는 것: 같은 네임스페이스, monitoring 네임스페이스의 Prometheus 수집(collector 8081, risk 8082).
+# 시행은 k3s 내장 NetworkPolicy 컨트롤러(kube-router)가 한다. 막히는지는 check-isolation.sh 가 실제 접속으로 확인한다(S6).
+# 제어(리플레이어 배속·Toxiproxy)는 kubectl exec 로 파드 안 127.0.0.1 에서 부른다. 그래서 여기서 열 것이 없다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: margin-watch-replay
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-same-namespace
+  namespace: margin-watch-replay
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {}
+  egress:
+    - to:
+        - podSelector: {}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  namespace: margin-watch-replay
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-prometheus-scrape
+  namespace: margin-watch-replay
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app.kubernetes.io/name, operator: In, values: [collector, risk] }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - { protocol: TCP, port: 8081 }
+        - { protocol: TCP, port: 8082 }

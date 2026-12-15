@@ -1,0 +1,13 @@
+# 리플레이 risk(D2). 리플레이 DB 를 직접 읽는다(F2 는 이 연결 풀을 바닥낸다). source=REPLAY 행만 본다.
+source: REPLAY
+datasource:
+  url: jdbc:postgresql://postgres:5432/futures_risk_ops
+javaOpts: "-XX:MaxRAMPercentage=70"
+resources:
+  requests:
+    memory: 256Mi
+  limits:
+    memory: 384Mi
+monitoring:
+  serviceMonitor:
+    enabled: true
