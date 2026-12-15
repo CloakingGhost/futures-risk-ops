@@ -204,6 +204,34 @@ class SessionCalendarTest {
     // ------------------------------------------------------------------ 특수 개장
 
     @Test
+    void weekendOverrideThatOpensASessionIsASpecialTradingDay() {
+        // U6 리플레이 캘린더(deploy/replay/calendar.sh)처럼 주말·하루 종일을 연다. 2026-12-19 는 토요일
+        SessionCalendar replay = TestCalendars.fromYaml(TestCalendars.FIXED.replace("overrides:\n", """
+                overrides:
+                  - date: 2026-12-19
+                    reason: replay drill
+                    day: { open: "00:00", close: "23:59" }
+                    night: closed
+                  - date: 2026-12-20
+                    reason: closed both
+                    day: closed
+                    night: closed
+                  - date: 2026-12-25
+                    reason: holiday wins
+                    day: { open: "00:00", close: "23:59" }
+                """));
+        assertTrue(replay.isTradingDay(d("2026-12-19")));
+        assertTrue(replay.isOpen(kst("2026-12-19T03:00:00")));
+        assertTrue(replay.isOpen(kst("2026-12-19T21:00:00")));
+        assertEquals(TradingSession.DAY, replay.sessionAt(kst("2026-12-19T21:00:00")).orElseThrow().session());
+        assertFalse(replay.isTradingDay(d("2026-12-20")));
+        assertFalse(replay.isTradingDay(d("2026-12-25")));
+        assertFalse(replay.isOpen(kst("2026-12-25T12:00:00")));
+        // 덮어쓰기가 없는 주말은 그대로 닫힘
+        assertFalse(cal.isTradingDay(d("2026-12-19")));
+    }
+
+    @Test
     void overrideMovesTheDaySession() {
         assertFalse(cal.isOpen(kst("2026-11-19T09:00:00")));
         assertTrue(cal.isOpen(kst("2026-11-19T09:45:00")));

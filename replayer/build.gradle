@@ -1,0 +1,42 @@
+plugins {
+    id 'java'
+    id 'application'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+}
+
+application {
+    mainClass = 'com.futuresriskops.replayer.ReplayerMain'
+}
+
+// 리플레이어는 JDK 와 simulator 의 송출부(웹소켓 서버·프레임·지연·끊김)만 쓴다. 테스트만 JUnit 5 를 쓴다.
+dependencies {
+    implementation project(':simulator')
+    testImplementation platform('org.junit:junit-bom:5.10.3')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+    testLogging {
+        events 'failed'
+        exceptionFormat 'full'
+    }
+}
+
+// 합성 리플레이 파일 만들기(deploy/replay/export-session.sh --synthetic 이 부른다). 예: ./gradlew :replayer:synthesize --args="--out=/tmp/x.csv.gz"
+tasks.register('synthesize', JavaExec) {
+    group = 'application'
+    description = 'Writes a synthetic replay file (first line # synthetic)'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.futuresriskops.replayer.SyntheticFile'
+}

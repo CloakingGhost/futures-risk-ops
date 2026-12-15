@@ -16,7 +16,14 @@
         "pullPolicy": { "enum": ["Never", "IfNotPresent", "Always"] }
       }
     },
-    "profile": { "enum": ["kis", "kis-paper"] },
+    "profile": { "enum": ["kis", "kis-paper", "replay"] },
+    "replay": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "wsUrl": { "type": "string", "pattern": "^(ws://[a-z0-9.-]+:[0-9]+/.*)?$" }
+      }
+    },
     "secrets": {
       "type": "object",
       "additionalProperties": false,

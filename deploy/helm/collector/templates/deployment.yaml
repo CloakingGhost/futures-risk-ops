@@ -41,7 +41,12 @@ spec:
             - name: TZ
               value: Asia/Seoul
             - name: SPRING_PROFILES_ACTIVE
+              {{- if eq .Values.profile "replay" }}
+              # 리플레이(U6): 기본 프로필 = 시뮬레이터에 붙는 모드(승인 NONE, KIS 키를 읽지 않음, 장 시간 게이트 끔)
+              value: "default"
+              {{- else }}
               value: {{ .Values.profile | quote }}
+              {{- end }}
             - name: SPRING_DATASOURCE_URL
               value: {{ .Values.datasource.url | quote }}
             # 키와 DB 계정은 Secret 에서만 읽는다. 차트에는 Secret 이름만 있고 값은 없다.
@@ -66,6 +71,15 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.secrets.kis }}
                   key: KIS_PAPER_APP_SECRET
+            {{- else if eq .Values.profile "replay" }}
+            # 리플레이(U6, deploy/replay): KIS 에 붙지 않는다. Secret 을 참조하지 않고 리플레이어(Toxiproxy 뒤)에 붙어 source=REPLAY 로 적는다.
+            # 리플레이 네임스페이스에서만 쓴다(그 네임스페이스에는 KIS Secret 이 없다). collector/CLAUDE.md '한 번에 하나'는 KIS 에 붙는 collector 의 규칙이다
+            - name: COLLECTOR_SOURCE
+              value: REPLAY
+            - name: COLLECTOR_WSURL
+              value: {{ required "replay.wsUrl is required for profile replay" .Values.replay.wsUrl | quote }}
+            - name: COLLECTOR_INSTRUMENTS_QUOTES
+              value: "false"
             {{- else }}
             - name: KIS_APP_KEY
               valueFrom:

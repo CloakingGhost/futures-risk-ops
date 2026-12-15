@@ -1,0 +1,9 @@
+# 리플레이·장애 연습 전용 네임스페이스(U6). up.sh 가 만들고 down.sh 가 통째로 지운다(상시로 두지 않는다, D6).
+# 실데이터(margin-watch)와 DB·Secret·네트워크를 나누고, 지표는 namespace 라벨로 나뉜다(실 규칙은 namespace="margin-watch" 만 본다).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: margin-watch-replay
+  labels:
+    margin-watch/replay: "true"
+    app.kubernetes.io/part-of: margin-watch-replay

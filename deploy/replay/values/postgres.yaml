@@ -1,0 +1,9 @@
+# 리플레이 전용 postgres(D2). Secret 이름은 실데이터와 같지만 리플레이 네임스페이스 안의 다른 Secret 이다(up.sh 가 무작위 비밀번호로 만든다).
+storage:
+  size: 1Gi
+  storageClassName: local-path
+resources:
+  requests:
+    memory: 128Mi
+  limits:
+    memory: 256Mi

@@ -1,0 +1,16 @@
+# 리플레이 collector(D2). KIS 에 붙지 않고 Secret 은 리플레이 DB 계정만 읽는다(profile replay 는 KIS Secret 을 참조하지 않는다).
+# 웹소켓·DB 는 Toxiproxy 를 거친다(F3·F5 주입 자리). 장 시간은 up.sh 가 calendar.sh 로 만든 리플레이 캘린더를 --set-file 로 넣는다.
+profile: replay
+replay:
+  wsUrl: ws://toxiproxy:18080/tryitout
+datasource:
+  url: jdbc:postgresql://toxiproxy:5432/futures_risk_ops
+javaOpts: "-XX:MaxRAMPercentage=70"
+resources:
+  requests:
+    memory: 256Mi
+  limits:
+    memory: 384Mi
+monitoring:
+  serviceMonitor:
+    enabled: true

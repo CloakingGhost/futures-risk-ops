@@ -108,9 +108,19 @@ public final class SessionCalendar {
         return zone;
     }
 
+    /**
+     * 평일이면서 휴장일이 아니면 거래일. 주말이라도 덮어쓰기(overrides)가 세션 하나를 열면 그날은 특수 개장으로 본다(U6: 리플레이 환경이
+     * 주말 연습 때 오늘을 여는 캘린더를 쓴다. 실제 캘린더에는 주말 덮어쓰기가 없어 결과가 같다). 휴장일은 덮어쓰기보다 앞선다.
+     */
     public boolean isTradingDay(LocalDate d) {
-        return d.getDayOfWeek() != DayOfWeek.SATURDAY && d.getDayOfWeek() != DayOfWeek.SUNDAY
-                && !holidays.containsKey(d);
+        if (holidays.containsKey(d)) {
+            return false;
+        }
+        if (d.getDayOfWeek() != DayOfWeek.SATURDAY && d.getDayOfWeek() != DayOfWeek.SUNDAY) {
+            return true;
+        }
+        Override o = overrides.get(d);
+        return o != null && o.sessions().values().stream().anyMatch(Optional::isPresent);
     }
 
     public LocalDate nextTradingDay(LocalDate d) {
