@@ -86,7 +86,7 @@ def test_stage_is_a_choice_and_only_for_latency(prom):
         ask(prom, "reconnects", stage="commit")
     assert prom.calls == []
     ask(prom, "latency_p95", stage="receive", minutes=5)
-    assert any("collector_trade_to_receive_seconds_bucket[120s]" in expr for expr in prom.exprs)
+    assert any('collector_trade_to_receive_seconds_bucket{namespace="margin-watch"}[120s]' in expr for expr in prom.exprs)
     assert not any("collector_receive_to_commit" in expr for expr in prom.exprs)
 
 
@@ -220,3 +220,33 @@ def test_prometheus_error_is_reported(prom):
 
     with pytest.raises(kube.KubectlError):
         prometheus.query("reconnects", now=NOW, runner=broken)
+
+
+# ===== U6: 읽기 대상 네임스페이스 =====
+
+
+def test_every_app_metric_is_bound_to_the_target_namespace():
+    # 리플레이 환경(margin-watch-replay)이 같은 job 이름으로 뜬다. 네임스페이스 조건 없는 앱 지표가 있으면 실 조사에 리플레이 값이 섞인다
+    text = (Path(prometheus.__file__).with_name("templates.yaml")).read_text(encoding="utf-8")
+    exprs = re.findall(r"expr: (.+)", text)
+    assert exprs
+    for expr in exprs:
+        for selector in re.findall(r"(?:collector_[a-z0-9_]+|\$\{metric\}_[a-z]+|hikaricp_[a-z_]+|kube_[a-z_]+)(\{[^}]*\})?", expr):
+            assert 'namespace="$namespace"' in selector, expr
+
+
+def test_default_target_is_the_real_namespace(prom):
+    for name in TEMPLATE_NAMES:
+        ask(prom, name, minutes=30)
+    app = [expr for expr in prom.exprs if "count_over_time(up" not in expr]
+    assert app and all('namespace="margin-watch"' in expr for expr in app)
+    assert not any("margin-watch-replay" in expr for expr in prom.exprs)
+
+
+def test_replay_target_reads_only_the_replay_namespace(prom, monkeypatch):
+    monkeypatch.setattr(kube, "READ_NAMESPACE", kube.REPLAY_NAMESPACE)
+    for name in TEMPLATE_NAMES:
+        ask(prom, name, minutes=30)
+    app = [expr for expr in prom.exprs if "count_over_time(up" not in expr]
+    assert app and all('namespace="margin-watch-replay"' in expr for expr in app)
+    assert not any('namespace="margin-watch"' in expr for expr in prom.exprs)

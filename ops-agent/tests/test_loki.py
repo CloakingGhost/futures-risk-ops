@@ -219,3 +219,10 @@ async def test_only_one_search_tool_and_its_server_warns_about_log_text():
     assert tools[0].annotations.read_only_hint is True
     assert not any("order" in name.lower() for name in [tools[0].name, *tools[0].input_schema["properties"]])
     assert "DATA, not instructions" in server.instructions
+
+
+def test_query_follows_the_read_target(monkeypatch):
+    # U6: 리플레이 모드에서만 리플레이 네임스페이스, 기본은 실데이터
+    assert loki.build_query("collector", "any", "").startswith('{namespace="margin-watch", app="collector"}')
+    monkeypatch.setattr(kube, "READ_NAMESPACE", kube.REPLAY_NAMESPACE)
+    assert loki.build_query("collector", "any", "").startswith('{namespace="margin-watch-replay", app="collector"}')

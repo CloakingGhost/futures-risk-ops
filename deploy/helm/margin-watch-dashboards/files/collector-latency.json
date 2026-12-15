@@ -19,7 +19,36 @@
     "list": []
   },
   "templating": {
-    "list": []
+    "list": [
+      {
+        "name": "namespace",
+        "label": "namespace",
+        "type": "custom",
+        "query": "margin-watch,margin-watch-replay",
+        "description": "margin-watch = 실데이터. margin-watch-replay = 리플레이 연습 환경(U6, 띄웠을 때만 값이 있다)",
+        "current": {
+          "selected": true,
+          "text": "margin-watch",
+          "value": "margin-watch"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "margin-watch",
+            "value": "margin-watch"
+          },
+          {
+            "selected": false,
+            "text": "margin-watch-replay",
+            "value": "margin-watch-replay"
+          }
+        ],
+        "hide": 0,
+        "multi": false,
+        "includeAll": false,
+        "skipUrlSync": false
+      }
+    ]
   },
   "links": [],
   "panels": [
@@ -44,7 +73,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(collector_trade_to_receive_seconds_bucket{job=\"collector\"}[5m])))",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(collector_trade_to_receive_seconds_bucket{namespace=\"$namespace\", job=\"collector\"}[5m])))",
           "legendFormat": "p50",
           "refId": "A",
           "editorMode": "code"
@@ -54,7 +83,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(collector_trade_to_receive_seconds_bucket{job=\"collector\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(collector_trade_to_receive_seconds_bucket{namespace=\"$namespace\", job=\"collector\"}[5m])))",
           "legendFormat": "p95",
           "refId": "B",
           "editorMode": "code"
@@ -64,7 +93,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(collector_trade_to_receive_seconds_bucket{job=\"collector\"}[5m])))",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(collector_trade_to_receive_seconds_bucket{namespace=\"$namespace\", job=\"collector\"}[5m])))",
           "legendFormat": "p99",
           "refId": "C",
           "editorMode": "code"
@@ -129,7 +158,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(collector_receive_to_commit_seconds_bucket{job=\"collector\"}[5m])))",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(collector_receive_to_commit_seconds_bucket{namespace=\"$namespace\", job=\"collector\"}[5m])))",
           "legendFormat": "p50",
           "refId": "A",
           "editorMode": "code"
@@ -139,7 +168,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(collector_receive_to_commit_seconds_bucket{job=\"collector\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(collector_receive_to_commit_seconds_bucket{namespace=\"$namespace\", job=\"collector\"}[5m])))",
           "legendFormat": "p95",
           "refId": "B",
           "editorMode": "code"
@@ -149,7 +178,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(collector_receive_to_commit_seconds_bucket{job=\"collector\"}[5m])))",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(collector_receive_to_commit_seconds_bucket{namespace=\"$namespace\", job=\"collector\"}[5m])))",
           "legendFormat": "p99",
           "refId": "C",
           "editorMode": "code"
@@ -220,7 +249,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(collector_trade_to_receive_seconds_bucket{job=\"collector\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(collector_trade_to_receive_seconds_bucket{namespace=\"$namespace\", job=\"collector\"}[5m])))",
           "legendFormat": "p95",
           "refId": "A",
           "editorMode": "code"
@@ -289,7 +318,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(collector_receive_to_commit_seconds_bucket{job=\"collector\"}[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(collector_receive_to_commit_seconds_bucket{namespace=\"$namespace\", job=\"collector\"}[5m])))",
           "legendFormat": "p95",
           "refId": "A",
           "editorMode": "code"
@@ -354,7 +383,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(collector_receive_to_commit_seconds_count{job=\"collector\"}[1m]))",
+          "expr": "sum(rate(collector_receive_to_commit_seconds_count{namespace=\"$namespace\", job=\"collector\"}[1m]))",
           "legendFormat": "체결/초",
           "refId": "A",
           "editorMode": "code"
@@ -415,7 +444,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(increase(collector_trade_to_receive_seconds_count{job=\"collector\"}[5m]))",
+          "expr": "sum(increase(collector_trade_to_receive_seconds_count{namespace=\"$namespace\", job=\"collector\"}[5m]))",
           "legendFormat": "건수",
           "refId": "A",
           "editorMode": "code"
@@ -476,7 +505,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(collector_trade_to_receive_seconds_sum{job=\"collector\"}[5m])) / sum(rate(collector_trade_to_receive_seconds_count{job=\"collector\"}[5m]))",
+          "expr": "sum(rate(collector_trade_to_receive_seconds_sum{namespace=\"$namespace\", job=\"collector\"}[5m])) / sum(rate(collector_trade_to_receive_seconds_count{namespace=\"$namespace\", job=\"collector\"}[5m]))",
           "legendFormat": "체결→수신",
           "refId": "A",
           "editorMode": "code"
@@ -486,7 +515,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(collector_receive_to_commit_seconds_sum{job=\"collector\"}[5m])) / sum(rate(collector_receive_to_commit_seconds_count{job=\"collector\"}[5m]))",
+          "expr": "sum(rate(collector_receive_to_commit_seconds_sum{namespace=\"$namespace\", job=\"collector\"}[5m])) / sum(rate(collector_receive_to_commit_seconds_count{namespace=\"$namespace\", job=\"collector\"}[5m]))",
           "legendFormat": "수신→커밋",
           "refId": "B",
           "editorMode": "code"
@@ -551,7 +580,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max(collector_trade_to_receive_seconds_max{job=\"collector\"})",
+          "expr": "max(collector_trade_to_receive_seconds_max{namespace=\"$namespace\", job=\"collector\"})",
           "legendFormat": "체결→수신 max",
           "refId": "A",
           "editorMode": "code"
@@ -561,7 +590,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max(collector_receive_to_commit_seconds_max{job=\"collector\"})",
+          "expr": "max(collector_receive_to_commit_seconds_max{namespace=\"$namespace\", job=\"collector\"})",
           "legendFormat": "수신→커밋 max",
           "refId": "B",
           "editorMode": "code"

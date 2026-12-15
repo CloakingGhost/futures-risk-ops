@@ -163,7 +163,7 @@ _SUMMARIES: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
 
 def get(kind: str, name: str = "", *, runner: kube.Runner | None = None) -> dict[str, Any]:
     resource = _resource(kind)
-    args = ["get", resource, *([_check_name(name)] if name else []), "-n", kube.NAMESPACE, "-o", "json"]
+    args = ["get", resource, *([_check_name(name)] if name else []), "-n", kube.READ_NAMESPACE, "-o", "json"]
     payload = _json(kube.run_kubectl(args, runner=runner))
     try:
         found = payload["items"] if "items" in payload else [payload]
@@ -182,7 +182,7 @@ def get(kind: str, name: str = "", *, runner: kube.Runner | None = None) -> dict
 
 
 def describe(kind: str, name: str, *, runner: kube.Runner | None = None) -> dict[str, Any]:
-    args = ["describe", _resource(kind), _check_name(name), "-n", kube.NAMESPACE]
+    args = ["describe", _resource(kind), _check_name(name), "-n", kube.READ_NAMESPACE]
     lines = [common.clean_line(line) for line in kube.run_kubectl(args, runner=runner).splitlines()]
     omitted = len(lines) - DESCRIBE_HEAD - DESCRIBE_TAIL
     if omitted > 0:
@@ -216,7 +216,7 @@ def logs(
         "logs",
         _check_name(pod),
         "-n",
-        kube.NAMESPACE,
+        kube.READ_NAMESPACE,
         f"--tail={tail}",
         f"--since={since_minutes * 60}s",
         "--timestamps",
@@ -243,7 +243,7 @@ def events(minutes: int = 60, *, now: datetime | None = None, runner: kube.Runne
     if not isinstance(minutes, int) or isinstance(minutes, bool) or not 1 <= minutes <= MAX_EVENT_MINUTES:
         raise common.InputError(f"minutes must be an integer between 1 and {MAX_EVENT_MINUTES}")
     now = now or common.now_kst()
-    payload = _json(kube.run_kubectl(["get", "events", "-n", kube.NAMESPACE, "-o", "json"], runner=runner))
+    payload = _json(kube.run_kubectl(["get", "events", "-n", kube.READ_NAMESPACE, "-o", "json"], runner=runner))
     since = now - timedelta(minutes=minutes)
     found: list[tuple[datetime, str]] = []
     try:

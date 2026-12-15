@@ -13,7 +13,7 @@ from urllib.parse import urlencode
 from ops_agent import common, kube
 
 RETENTION = timedelta(hours=72)  # deploy/monitoring/loki-values.yaml 의 retention_period
-NAMESPACE = "margin-watch"
+NAMESPACE = kube.READ_NAMESPACE  # 실데이터, 또는 응답기 리플레이 모드에서만 리플레이(kube.read_target)
 APPS = ("collector", "risk", "postgres", "pg-backup")
 LEVELS = ("any", "info", "warn", "error")
 MAX_LINES = 200
@@ -41,7 +41,7 @@ def build_query(app: str, level: str, contains: str) -> str:
         raise common.InputError(f"level must be one of {list(LEVELS)}")
     if len(contains) > MAX_CONTAINS_CHARS or common.CONTROL_CHARS.search(contains) or "\t" in contains:
         raise common.InputError(f"contains must be at most {MAX_CONTAINS_CHARS} characters without control characters")
-    parts = [f'{{namespace="{NAMESPACE}", app="{app}"}}']
+    parts = [f'{{namespace="{kube.READ_NAMESPACE}", app="{app}"}}']
     if level != "any":
         if level not in LEVEL_FILTERS[app]:
             raise common.InputError(f"{app} logs have no level; use level=any")
