@@ -189,7 +189,7 @@ PC CLI propose ──────┴→ inbox → 실행기(mw-actions) ──�
 | AI 제안 | 알람 → 조치 대응표 안만: `CollectorNoTradeInSession`→collector 재시작, `DbConnectionsHigh`→risk 재시작, `PodRestartingRepeatedly`(collector)→collector 멈춤. 근거 대조에서 살아남은 원인 후보를 가리켜야 한다. 되살림은 사람만 |
 | 승인 | Slack `#approvals` 버튼(승인·거부·긴급 중단) 또는 PC CLI. Slack 클릭은 승인자 멤버 ID·승인 채널·우리 봇이 올린 메시지·실행기가 그 요청을 올린 메시지(ts)일 때만 인정. 요청은 10분 뒤 만료, 한 번만 |
 | 실행 직전 다시 확인 | 감사 로그를 파일에서 다시 읽어 승인 줄·요청 해시·한 번만·긴급 중단·만료, 그리고 가드 |
-| 가드(`actions.yaml`) | 하루 5회, risk 재시작 3회·10분 간격. **collector 조치는 `collector_actions_enabled: false` 로 시작**(주말 실제 실행 확인 뒤 켬). 세션 중 collector 재시작은 수집이 이미 멈췄을 때만, 종가 단일가·평일 15:55~16:10 금지, collector 띄우기 하루 1회(KIS 접근토큰 발급 여유), 지금 값을 못 읽으면 거절 |
+| 가드(`actions.yaml`) | 하루 5회, risk 재시작 3회·10분 간격. collector 조치는 `collector_actions_enabled` 로 켜고 끈다(2026-12-15 사용자 결정으로 켬). 세션 중 collector 재시작은 수집이 이미 멈췄을 때만, 종가 단일가·평일 15:55~16:10 금지, collector 띄우기 하루 1회(KIS 접근토큰 발급 여유), 지금 값을 못 읽으면 거절 |
 | 쓰기 권한 | `deploy/helm/ops-agent-rbac/templates/operator.yaml`: margin-watch 의 deployments risk·collector `get`·`patch`, deployments/scale collector `patch` 뿐. 실행기가 `--as` 로 흉내낸다(토큰 없음) |
 | 시험 요청 | `--drill` 또는 시험 알람에서 나온 제안은 `--dry-run=server` 로만(클러스터 안 바뀜) |
 | 감사 로그 | `%LOCALAPPDATA%\margin-watch\actions\audit-YYYY-MM.jsonl`. 줄마다 앞 줄 해시. Slack 결과 줄에 `감사 #순번 해시12`(PC 밖 고정점) |

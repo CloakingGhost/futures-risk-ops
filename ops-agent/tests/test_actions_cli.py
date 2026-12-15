@@ -82,11 +82,11 @@ def test_broken_audit_log_engages_the_kill_switch_at_start(env):
 
 def test_shipped_config_loads_and_bad_values_are_refused(tmp_path):
     cfg = config_mod.load()
-    assert cfg.expiry_seconds == 600 and cfg.collector_actions_enabled is False
+    assert cfg.expiry_seconds == 600 and cfg.collector_actions_enabled is True
     assert cfg.quiet_windows == ((15 * 60 + 55, 16 * 60 + 10),)
     text = Path(config_mod.DEFAULT_CONFIG).read_text(encoding="utf-8")
     for old, new in [("expiry_seconds: 600", "expiry_seconds: 0"),
-                     ("collector_actions_enabled: false", "collector_actions_enabled: 1"),
+                     ("collector_actions_enabled: true", "collector_actions_enabled: 1"),
                      ('"15:55-16:10"', '"16:10-15:55"'),
                      ("sweep_seconds: 15", "sweep_seconds: 15\nextra: 1")]:
         bad = tmp_path / "bad.yaml"

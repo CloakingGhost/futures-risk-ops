@@ -32,12 +32,12 @@ def _open(now: datetime, **changes) -> Facts:  # noqa: ANN003
 ENABLED = config(collector_actions_enabled=True)
 
 
-def test_collector_actions_are_off_by_default_until_the_weekend_check():
-    assert config().collector_actions_enabled is False
-    reason = guards.check(_request("restart", "collector", SAT_11), SAT_11, closed_market(SAT_11), [], config())
+def test_collector_actions_can_be_switched_off():
+    # 2026-12-15 사용자 결정으로 기본은 켬. 끄면(false) collector 조치는 모두 거절, risk 재시작은 상관없다
+    off = config(collector_actions_enabled=False)
+    reason = guards.check(_request("restart", "collector", SAT_11), SAT_11, closed_market(SAT_11), [], off)
     assert reason == "guard:collector_disabled"
-    # risk 재시작은 꺼짐과 상관없다
-    assert guards.check(_request("restart", "risk", SAT_11), SAT_11, closed_market(SAT_11), [], config()) is None
+    assert guards.check(_request("restart", "risk", SAT_11), SAT_11, closed_market(SAT_11), [], off) is None
 
 
 def test_risk_restart_daily_cap_and_interval():
