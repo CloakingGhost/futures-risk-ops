@@ -1,0 +1,103 @@
+# 리플레이 규칙 사본(rules.sh --groups 출력) 단위 시험. deploy/replay/test-rules.sh 가 임시 폴더에 사본과 함께 놓고 돌린다.
+# 모든 시계열은 합성이다(손으로 만든 값, 실제 시세 아님).
+rule_files:
+  - replay.rules.yaml
+
+evaluation_interval: 30s
+
+tests:
+  - name: "R-a 리플레이 수신 중단은 Replay 이름으로, env=replay 를 달고 울린다"
+    interval: 30s
+    input_series:
+      - series: 'collector_market_session_open{namespace="margin-watch-replay",job="collector",instance="10.42.0.50:8081"}'
+        values: '1+0x3000'
+      - series: 'collector_closing_auction{namespace="margin-watch-replay",job="collector",instance="10.42.0.50:8081"}'
+        values: '0+0x3000'
+      - series: 'collector_last_trade_received_timestamp_seconds{namespace="margin-watch-replay",job="collector",instance="10.42.0.50:8081"}'
+        values: '22020+0x3000'
+    alert_rule_test:
+      - eval_time: 23040s
+        alertname: ReplayCollectorNoTradeInSession
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              env: replay
+              namespace: margin-watch-replay
+              job: collector
+              instance: "10.42.0.50:8081"
+            exp_annotations:
+              summary: "[리플레이] 장중인데 체결이 들어오지 않는다"
+              description: "collector (10.42.0.50:8081) 가 세션이 열려 있는데 마지막 체결을 받은 지 17m 0s 가 지났다. 종가 단일가 구간(collector_closing_auction)은 뺐다."
+
+  - name: "R-b 실데이터 네임스페이스 값으로는 리플레이 사본이 울리지 않는다"
+    interval: 30s
+    input_series:
+      - series: 'collector_market_session_open{namespace="margin-watch",job="collector",instance="10.42.0.10:8081"}'
+        values: '1+0x3000'
+      - series: 'collector_closing_auction{namespace="margin-watch",job="collector",instance="10.42.0.10:8081"}'
+        values: '0+0x3000'
+      - series: 'collector_last_trade_received_timestamp_seconds{namespace="margin-watch",job="collector",instance="10.42.0.10:8081"}'
+        values: '22020+0x3000'
+    alert_rule_test:
+      - {eval_time: 23040s, alertname: ReplayCollectorNoTradeInSession, exp_alerts: []}
+
+  - name: "R-c 리플레이 디스크 기준은 rules.sh 가 받은 값(시험 3e9)이다"
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_size_bytes{instance="node1",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
+        values: '100e9+0x30'
+      - series: 'node_filesystem_free_bytes{instance="node1",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
+        values: '96e9+0x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ReplayNodeDiskUsageHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              env: replay
+              instance: node1
+              device: /dev/sda1
+            exp_annotations:
+              summary: "[리플레이] 디스크를 48GB 넘게 썼다(할당 60GB 의 80%)"
+              description: "node1 의 /dev/sda1 에서 4GB 를 쓰고 있다(할당 60GB, 기준 48GB, 10분 이어짐)."
+
+  - name: "R-d 리플레이 risk 풀이 차면 ReplayDbConnectionsHigh"
+    interval: 1m
+    input_series:
+      - series: 'hikaricp_connections_active{namespace="margin-watch-replay",job="risk",pool="HikariPool-1"}'
+        values: '10+0x30'
+      - series: 'hikaricp_connections_max{namespace="margin-watch-replay",job="risk",pool="HikariPool-1"}'
+        values: '10+0x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ReplayDbConnectionsHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              env: replay
+              job: risk
+              pool: HikariPool-1
+            exp_annotations:
+              summary: "[리플레이] DB 연결 풀이 80% 넘게 찼다"
+              description: "risk 의 풀 HikariPool-1 사용률이 100% 다(5분 이어짐)."
+
+  - name: "R-e 리플레이 컨테이너 재시작 3회는 ReplayPodRestartingRepeatedly"
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_container_status_restarts_total{namespace="margin-watch-replay",pod="collector-r1",container="collector"}'
+        values: '0 0 1 1 2 2 3 3 3 3 3'
+      - series: 'kube_pod_container_status_restarts_total{namespace="margin-watch",pod="collector-abc",container="collector"}'
+        values: '0 0 1 1 2 2 3 3 3 3 3'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ReplayPodRestartingRepeatedly
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              env: replay
+              namespace: margin-watch-replay
+              pod: collector-r1
+              container: collector
+            exp_annotations:
+              summary: "[리플레이] 파드가 반복해서 재시작한다"
+              description: "margin-watch-replay/collector-r1 의 컨테이너 collector 가 30분 동안 3 번 재시작했다."

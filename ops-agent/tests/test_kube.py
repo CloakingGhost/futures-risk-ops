@@ -127,3 +127,31 @@ def test_no_other_module_starts_processes():
         if forbidden.search(path.read_text(encoding="utf-8"))
     )
     assert users == ["kube.py", "responder/investigate.py"]
+
+
+# ===== U6: 읽기 대상 네임스페이스(MW_TARGET_NAMESPACE) =====
+
+
+@pytest.mark.parametrize(
+    ("environ", "expected"),
+    [({}, "margin-watch"), ({"MW_TARGET_NAMESPACE": ""}, "margin-watch"),
+     ({"MW_TARGET_NAMESPACE": "margin-watch"}, "margin-watch"),
+     ({"MW_TARGET_NAMESPACE": "margin-watch-replay"}, "margin-watch-replay")],
+)
+def test_read_target_takes_only_two_values(environ, expected):
+    assert kube.read_target(environ) == expected
+
+
+@pytest.mark.parametrize("value", ["monitoring", "kube-system", "default", "margin-watch ", "MARGIN-WATCH", "argocd"])
+def test_read_target_refuses_other_namespaces(value):
+    with pytest.raises(ValueError):
+        kube.read_target({"MW_TARGET_NAMESPACE": value})
+
+
+def test_replay_target_moves_reads_but_never_writes(monkeypatch):
+    monkeypatch.setattr(kube, "READ_NAMESPACE", kube.REPLAY_NAMESPACE)
+    with pytest.raises(kube.KubectlError):
+        kube._check(["get", "pods", "-n", "margin-watch", "-o", "json"])
+    kube._check(["get", "pods", "-n", "margin-watch-replay", "-o", "json"])
+    # 쓰기(실행기)는 대상과 상관없이 실데이터 네임스페이스 상수만 쓴다
+    assert kube.NAMESPACE == "margin-watch"

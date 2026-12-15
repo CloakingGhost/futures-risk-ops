@@ -19,7 +19,36 @@
     "list": []
   },
   "templating": {
-    "list": []
+    "list": [
+      {
+        "name": "namespace",
+        "label": "namespace",
+        "type": "custom",
+        "query": "margin-watch,margin-watch-replay",
+        "description": "margin-watch = 실데이터. margin-watch-replay = 리플레이 연습 환경(U6, 띄웠을 때만 값이 있다)",
+        "current": {
+          "selected": true,
+          "text": "margin-watch",
+          "value": "margin-watch"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "margin-watch",
+            "value": "margin-watch"
+          },
+          {
+            "selected": false,
+            "text": "margin-watch-replay",
+            "value": "margin-watch-replay"
+          }
+        ],
+        "hide": 0,
+        "multi": false,
+        "includeAll": false,
+        "skipUrlSync": false
+      }
+    ]
   },
   "links": [],
   "panels": [
@@ -44,7 +73,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (state) (collector_ws_state{job=\"collector\"}) == 1",
+          "expr": "max by (state) (collector_ws_state{namespace=\"$namespace\", job=\"collector\"}) == 1",
           "legendFormat": "{{state}}",
           "refId": "A",
           "editorMode": "code"
@@ -165,7 +194,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "collector_market_session_open{job=\"collector\"}",
+          "expr": "collector_market_session_open{namespace=\"$namespace\", job=\"collector\"}",
           "legendFormat": "장중 여부",
           "refId": "A",
           "editorMode": "code"
@@ -239,7 +268,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(time() - collector_daily_close_last_success_timestamp_seconds{job=\"collector\"}) and collector_daily_close_last_success_timestamp_seconds{job=\"collector\"} > 0",
+          "expr": "(time() - collector_daily_close_last_success_timestamp_seconds{namespace=\"$namespace\", job=\"collector\"}) and collector_daily_close_last_success_timestamp_seconds{namespace=\"$namespace\", job=\"collector\"} > 0",
           "legendFormat": "경과",
           "refId": "A",
           "editorMode": "code"
@@ -307,7 +336,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "up{job=\"collector\"}",
+          "expr": "up{namespace=\"$namespace\", job=\"collector\"}",
           "legendFormat": "up",
           "refId": "A",
           "editorMode": "code"
@@ -381,7 +410,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(increase(collector_ws_reconnects_total{job=\"collector\"}[1h]))",
+          "expr": "sum(increase(collector_ws_reconnects_total{namespace=\"$namespace\", job=\"collector\"}[1h]))",
           "legendFormat": "재접속",
           "refId": "A",
           "editorMode": "code"
@@ -450,7 +479,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(time() - collector_last_trade_received_timestamp_seconds{job=\"collector\"}) and collector_last_trade_received_timestamp_seconds{job=\"collector\"} > 0",
+          "expr": "(time() - collector_last_trade_received_timestamp_seconds{namespace=\"$namespace\", job=\"collector\"}) and collector_last_trade_received_timestamp_seconds{namespace=\"$namespace\", job=\"collector\"} > 0",
           "legendFormat": "경과",
           "refId": "A",
           "editorMode": "code"
@@ -521,7 +550,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (kind, tr_id) (rate(collector_messages_received_total{job=\"collector\"}[1m]))",
+          "expr": "sum by (kind, tr_id) (rate(collector_messages_received_total{namespace=\"$namespace\", job=\"collector\"}[1m]))",
           "legendFormat": "{{kind}} {{tr_id}}",
           "refId": "A",
           "editorMode": "code"
@@ -586,7 +615,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "increase(collector_ws_reconnects_total{job=\"collector\"}[10m])",
+          "expr": "increase(collector_ws_reconnects_total{namespace=\"$namespace\", job=\"collector\"}[10m])",
           "legendFormat": "재접속",
           "refId": "A",
           "editorMode": "code"
@@ -658,7 +687,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (kind) (increase(collector_missing_volume_total{job=\"collector\"}[10m]))",
+          "expr": "sum by (kind) (increase(collector_missing_volume_total{namespace=\"$namespace\", job=\"collector\"}[10m]))",
           "legendFormat": "{{kind}}",
           "refId": "A",
           "editorMode": "code"
@@ -724,7 +753,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "collector_ws_state{job=\"collector\"}",
+          "expr": "collector_ws_state{namespace=\"$namespace\", job=\"collector\"}",
           "legendFormat": "{{state}}",
           "refId": "A",
           "editorMode": "code"

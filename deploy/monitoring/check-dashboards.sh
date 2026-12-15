@@ -157,6 +157,27 @@ if errors:
 print("ok: %d dashboards, %d queries, uids %s" % (len(files), total_exprs, ", ".join(sorted(uids))))
 PY
 
+echo "== namespace: every app selector follows the \$namespace variable (U6 replay isolation)"
+# 리플레이 환경(margin-watch-replay)이 같은 job 이름으로 뜬다. job 으로만 고르면 실데이터 화면에 리플레이 값이 합쳐진다.
+"$PY" -I - "$DIR" <<'PY'
+import json, pathlib, re, sys
+bad = []
+for path in sorted(pathlib.Path(sys.argv[1]).glob("*.json")):
+    board = json.loads(path.read_text(encoding="utf-8"))
+    names = [v.get("name") for v in board.get("templating", {}).get("list", [])]
+    variable = next((v for v in board["templating"]["list"] if v.get("name") == "namespace"), None) if "namespace" in names else None
+    if variable is None or variable.get("current", {}).get("value") != "margin-watch":
+        bad.append(f"{path.name}: needs a 'namespace' variable defaulting to margin-watch")
+    for panel in board.get("panels", []):
+        for target in panel.get("targets", []):
+            for selector in re.findall(r"\{[^{}]*\}", target.get("expr", "")):
+                if ("job=" in selector or "namespace=" in selector) and 'namespace="$namespace"' not in selector:
+                    bad.append(f"{path.name}: {panel.get('title')}: {selector}")
+if bad:
+    print("\n".join(bad))
+    sys.exit("FAIL: dashboard selectors must use namespace=\"$namespace\"")
+PY
+
 echo "== secrets and values (absolute rule 2, 3)"
 if grep -nEi 'password|secret|api[_-]?key|app[_-]?key|bearer|token|hooks\.slack\.com|xox[a-z]-|BEGIN [A-Z ]*PRIVATE KEY' "$DIR"/*.json; then
     fail "a dashboard JSON contains a secret-like word"

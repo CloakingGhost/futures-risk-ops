@@ -6,7 +6,7 @@
 #   CHECK_STACK=1 ./deploy/monitoring/check.sh    # 스택 values 를 실제 차트로 렌더링도 해 본다(차트를 내려받으므로 네트워크 필요)
 #
 # 확인하는 것:
-#   규칙      promtool check rules, promtool test rules(합성 시계열 단위 시험), 규칙 차트 helm lint·template(알람 8개)
+#   규칙      앱 지표마다 namespace="margin-watch"(U6), 리플레이 사본(deploy/replay/test-rules.sh), promtool check rules, promtool test rules(합성 시계열 단위 시험), 규칙 차트 helm lint·template(알람 8개)
 #   수집      collector·risk 차트의 ServiceMonitor: 기본값에서는 안 나오고, 켜고 CRD 가 있을 때만 나온다(포트·경로 확인)
 #   비밀      스택 values 에 비밀번호·웹훅 같은 값이 없다(Grafana 는 Secret 이름만)
 #   Slack     create-slack-secret.sh 시험(가짜 kubectl, 합성값): 값이 출력·인자에 안 나오고, 형식이 틀리면 실패, 임시 파일이 안 남는다
@@ -84,6 +84,15 @@ helm template margin-watch-rules "$HELM/margin-watch-rules" > "$tmp/rules-nocrd.
 if grep -q '^kind: PrometheusRule$' "$tmp/rules-nocrd.yaml"; then fail "rules chart rendered a PrometheusRule without the CRD"; fi
 # 토큰 만료 알람은 만들지 않는다(사용자 결정)
 if grep -v '^ *#' "$RULES" | grep -q 'collector_token_expiry'; then fail "token expiry alert must not exist (decision 2026-11-19)"; fi
+# 앱 지표는 실데이터 네임스페이스로 묶는다(U6: 리플레이 환경이 같은 job 이름으로 뜬다). 노드 지표(node_*)만 예외
+while read -r metric; do
+    if grep -v -E '^ *#|^ *(summary|description):' "$RULES" | grep -oE "${metric}(\{[^}]*\})?" | grep -vq 'namespace="margin-watch"'; then
+        fail "rule metric $metric is used without namespace=\"margin-watch\" (U6 replay isolation)"
+    fi
+done < <(grep -v -E '^ *#|^ *(summary|description):' "$RULES" | grep -oE '\b(collector|hikaricp|kube)_[a-z_]+' | sort -u)
+
+echo "== replay rules copy (deploy/replay/test-rules.sh)"
+bash deploy/replay/test-rules.sh
 
 echo "== ServiceMonitor: collector, risk"
 for app in collector risk; do

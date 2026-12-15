@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 from collections.abc import Callable, Sequence
@@ -37,7 +38,23 @@ ALERTMANAGER_ALERTS = (
     "/api/v2/alerts?active=true&silenced=false&inhibited=false"
 )
 
-NAMESPACE = "margin-watch"
+NAMESPACE = "margin-watch"  # 실데이터. 쓰기(run_kubectl_operator, 실행기)는 언제나 여기만
+REPLAY_NAMESPACE = "margin-watch-replay"  # 리플레이 연습 환경(U6, deploy/replay)
+# 읽기 도구(MCP 3종)가 볼 네임스페이스. 프로세스가 시작할 때 환경변수에서 한 번 읽고, 도구 인자로는 바꿀 수 없다(모델이 못 고른다).
+# 응답기의 리플레이 모드(--target replay)만 리플레이 값을 넘긴다. 없으면 실데이터.
+TARGET_ENV = "MW_TARGET_NAMESPACE"
+TARGET_NAMESPACES = (NAMESPACE, REPLAY_NAMESPACE)
+
+
+def read_target(environ: dict[str, str] | None = None) -> str:
+    """읽기 대상 네임스페이스. 허용 값 두 개 밖이면 시작하지 않는다."""
+    value = (os.environ if environ is None else environ).get(TARGET_ENV, "") or NAMESPACE
+    if value not in TARGET_NAMESPACES:
+        raise ValueError(f"{TARGET_ENV} must be one of {list(TARGET_NAMESPACES)}")
+    return value
+
+
+READ_NAMESPACE = read_target()
 # get·describe 로 볼 수 있는 자원. secrets·configmaps 는 없다
 RESOURCES = frozenset(
     {"pods", "deployments", "statefulsets", "replicasets", "jobs", "cronjobs", "services", "persistentvolumeclaims"}
@@ -103,9 +120,9 @@ def _check(args: Sequence[str]) -> None:
 
     get --raw <query_range 경로>
     get --raw <ALERTMANAGER_ALERTS 그대로>
-    get <자원|events> [이름] -n margin-watch -o json
-    describe <자원> <이름> -n margin-watch
-    logs <파드> -n margin-watch --tail=N --since=Ns [-c 컨테이너] [--previous] [--timestamps]
+    get <자원|events> [이름] -n <READ_NAMESPACE> -o json
+    describe <자원> <이름> -n <READ_NAMESPACE>
+    logs <파드> -n <READ_NAMESPACE> --tail=N --since=Ns [-c 컨테이너] [--previous] [--timestamps]
     """
     _require(bool(args) and args[0] in ALLOWED_VERBS, "kubectl verb is not allowed")
     verb = args[0]
@@ -116,7 +133,7 @@ def _check(args: Sequence[str]) -> None:
         )
         return
     positionals, flags = _split(args[1:])
-    _require(flags.get("-n") == NAMESPACE, f"only -n {NAMESPACE} is allowed")
+    _require(flags.get("-n") == READ_NAMESPACE, f"only -n {READ_NAMESPACE} is allowed")
     if verb == "get":
         _require(set(flags) == {"-n", "-o"} and flags["-o"] == "json", "get takes only -n and -o json")
         _require(len(positionals) in (1, 2) and positionals[0] in RESOURCES | {"events"}, "resource is not allowed")

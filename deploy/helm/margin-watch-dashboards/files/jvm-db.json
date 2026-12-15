@@ -19,7 +19,36 @@
     "list": []
   },
   "templating": {
-    "list": []
+    "list": [
+      {
+        "name": "namespace",
+        "label": "namespace",
+        "type": "custom",
+        "query": "margin-watch,margin-watch-replay",
+        "description": "margin-watch = 실데이터. margin-watch-replay = 리플레이 연습 환경(U6, 띄웠을 때만 값이 있다)",
+        "current": {
+          "selected": true,
+          "text": "margin-watch",
+          "value": "margin-watch"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "margin-watch",
+            "value": "margin-watch"
+          },
+          {
+            "selected": false,
+            "text": "margin-watch-replay",
+            "value": "margin-watch-replay"
+          }
+        ],
+        "hide": 0,
+        "multi": false,
+        "includeAll": false,
+        "skipUrlSync": false
+      }
+    ]
   },
   "links": [],
   "panels": [
@@ -44,7 +73,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (job) (jvm_memory_used_bytes{job=~\"collector|risk\", area=\"heap\"})",
+          "expr": "sum by (job) (jvm_memory_used_bytes{namespace=\"$namespace\", job=~\"collector|risk\", area=\"heap\"})",
           "legendFormat": "{{job}}",
           "refId": "A",
           "editorMode": "code"
@@ -109,7 +138,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (job) (rate(jvm_gc_pause_seconds_sum{job=~\"collector|risk\"}[5m]))",
+          "expr": "sum by (job) (rate(jvm_gc_pause_seconds_sum{namespace=\"$namespace\", job=~\"collector|risk\"}[5m]))",
           "legendFormat": "{{job}}",
           "refId": "A",
           "editorMode": "code"
@@ -175,7 +204,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (job, pool) (hikaricp_connections_active{job=~\"collector|risk\"}) / sum by (job, pool) (hikaricp_connections_max{job=~\"collector|risk\"})",
+          "expr": "sum by (job, pool) (hikaricp_connections_active{namespace=\"$namespace\", job=~\"collector|risk\"}) / sum by (job, pool) (hikaricp_connections_max{namespace=\"$namespace\", job=~\"collector|risk\"})",
           "legendFormat": "{{job}} {{pool}}",
           "refId": "A",
           "editorMode": "code"
@@ -248,7 +277,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (job, pool) (hikaricp_connections_pending{job=~\"collector|risk\"})",
+          "expr": "sum by (job, pool) (hikaricp_connections_pending{namespace=\"$namespace\", job=~\"collector|risk\"})",
           "legendFormat": "{{job}} {{pool}}",
           "refId": "A",
           "editorMode": "code"
@@ -314,7 +343,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (pod, container) (container_memory_working_set_bytes{namespace=\"margin-watch\", container!=\"\", container!=\"POD\"})",
+          "expr": "sum by (pod, container) (container_memory_working_set_bytes{namespace=\"$namespace\", container!=\"\", container!=\"POD\"})",
           "legendFormat": "{{pod}} / {{container}}",
           "refId": "A",
           "editorMode": "code"
@@ -379,7 +408,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (pod, container) (rate(container_cpu_usage_seconds_total{namespace=\"margin-watch\", container!=\"\", container!=\"POD\"}[5m]))",
+          "expr": "sum by (pod, container) (rate(container_cpu_usage_seconds_total{namespace=\"$namespace\", container!=\"\", container!=\"POD\"}[5m]))",
           "legendFormat": "{{pod}} / {{container}}",
           "refId": "A",
           "editorMode": "code"
@@ -445,7 +474,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (pod, container) (kube_pod_container_status_restarts_total{namespace=\"margin-watch\"})",
+          "expr": "sum by (pod, container) (kube_pod_container_status_restarts_total{namespace=\"$namespace\"})",
           "legendFormat": "{{pod}} / {{container}}",
           "refId": "A",
           "editorMode": "code"
@@ -514,7 +543,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (pod, container) (increase(kube_pod_container_status_restarts_total{namespace=\"margin-watch\"}[30m]))",
+          "expr": "sum by (pod, container) (increase(kube_pod_container_status_restarts_total{namespace=\"$namespace\"}[30m]))",
           "legendFormat": "{{pod}} / {{container}}",
           "refId": "A",
           "editorMode": "code"

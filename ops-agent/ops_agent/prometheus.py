@@ -213,6 +213,7 @@ def query(
     end_ts = int(end_time.timestamp())
     grid = [end_ts - step * index for index in range(count - 1, -1, -1)]
     substitutions["window"] = f"{step}s"
+    substitutions["namespace"] = kube.READ_NAMESPACE
     substitutions["rate_window"] = f"{max(step, 120)}s"
 
     reference = _query_range(Template(COVERAGE_EXPR).substitute(substitutions), grid[0], end_ts, step, runner)

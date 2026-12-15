@@ -19,7 +19,36 @@
     "list": []
   },
   "templating": {
-    "list": []
+    "list": [
+      {
+        "name": "namespace",
+        "label": "namespace",
+        "type": "custom",
+        "query": "margin-watch,margin-watch-replay",
+        "description": "margin-watch = 실데이터. margin-watch-replay = 리플레이 연습 환경(U6, 띄웠을 때만 값이 있다)",
+        "current": {
+          "selected": true,
+          "text": "margin-watch",
+          "value": "margin-watch"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "margin-watch",
+            "value": "margin-watch"
+          },
+          {
+            "selected": false,
+            "text": "margin-watch-replay",
+            "value": "margin-watch-replay"
+          }
+        ],
+        "hide": 0,
+        "multi": false,
+        "includeAll": false,
+        "skipUrlSync": false
+      }
+    ]
   },
   "links": [],
   "panels": [
@@ -109,7 +138,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "up{job=~\"collector|risk\"}",
+          "expr": "up{namespace=\"$namespace\", job=~\"collector|risk\"}",
           "legendFormat": "{{job}}",
           "refId": "A",
           "editorMode": "code"
@@ -183,7 +212,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(http_server_requests_seconds_count{job=\"risk\", uri!~\"/actuator.*\", status=~\"5..\"}[5m])) / sum(rate(http_server_requests_seconds_count{job=\"risk\", uri!~\"/actuator.*\"}[5m]))",
+          "expr": "sum(rate(http_server_requests_seconds_count{namespace=\"$namespace\", job=\"risk\", uri!~\"/actuator.*\", status=~\"5..\"}[5m])) / sum(rate(http_server_requests_seconds_count{namespace=\"$namespace\", job=\"risk\", uri!~\"/actuator.*\"}[5m]))",
           "legendFormat": "5xx",
           "refId": "A",
           "editorMode": "code"
@@ -248,7 +277,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(http_server_requests_seconds_count{job=\"risk\", uri!~\"/actuator.*\"}[5m]))",
+          "expr": "sum(rate(http_server_requests_seconds_count{namespace=\"$namespace\", job=\"risk\", uri!~\"/actuator.*\"}[5m]))",
           "legendFormat": "요청/초",
           "refId": "A",
           "editorMode": "code"
@@ -309,7 +338,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (uri) (rate(http_server_requests_seconds_count{job=\"risk\", uri!~\"/actuator.*\"}[5m]))",
+          "expr": "sum by (uri) (rate(http_server_requests_seconds_count{namespace=\"$namespace\", job=\"risk\", uri!~\"/actuator.*\"}[5m]))",
           "legendFormat": "{{uri}}",
           "refId": "A",
           "editorMode": "code"
@@ -374,7 +403,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (status) (rate(http_server_requests_seconds_count{job=\"risk\", uri!~\"/actuator.*\"}[5m]))",
+          "expr": "sum by (status) (rate(http_server_requests_seconds_count{namespace=\"$namespace\", job=\"risk\", uri!~\"/actuator.*\"}[5m]))",
           "legendFormat": "{{status}}",
           "refId": "A",
           "editorMode": "code"
@@ -439,7 +468,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (uri) (rate(http_server_requests_seconds_sum{job=\"risk\", uri!~\"/actuator.*\"}[5m])) / sum by (uri) (rate(http_server_requests_seconds_count{job=\"risk\", uri!~\"/actuator.*\"}[5m]))",
+          "expr": "sum by (uri) (rate(http_server_requests_seconds_sum{namespace=\"$namespace\", job=\"risk\", uri!~\"/actuator.*\"}[5m])) / sum by (uri) (rate(http_server_requests_seconds_count{namespace=\"$namespace\", job=\"risk\", uri!~\"/actuator.*\"}[5m]))",
           "legendFormat": "평균 {{uri}}",
           "refId": "A",
           "editorMode": "code"
@@ -449,7 +478,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (uri) (http_server_requests_seconds_max{job=\"risk\", uri!~\"/actuator.*\"})",
+          "expr": "max by (uri) (http_server_requests_seconds_max{namespace=\"$namespace\", job=\"risk\", uri!~\"/actuator.*\"})",
           "legendFormat": "최대 {{uri}}",
           "refId": "B",
           "editorMode": "code"

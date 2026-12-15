@@ -6,11 +6,16 @@
 #   - 마감 뒤 10초 알람: 마감 뒤 10초는 세션이 닫혔는데 구독 중인 정상 상태라서 이상으로 보지 않는다.
 # 알람이 없는 것: collector 가 아예 죽어서 지표가 사라지면 아래 규칙은 값이 없어 울리지 않는다. 그 경우는 스택 기본 알람
 # TargetDown(ServiceMonitor 가 켜져 있을 때)과 PodRestartingRepeatedly 가 본다.
+#
+# 네임스페이스(U6, 2026-12-15): 앱 지표는 모두 namespace="margin-watch" 로 묶는다. 리플레이 환경(margin-watch-replay)이
+# 같은 차트로 떠서 job="collector" 가 같기 때문이다. 이 조건이 없으면 리플레이 값이 실데이터 알람에 합쳐지거나 실데이터
+# 알람으로 울려 Slack #alerts 로 간다. ⑤(노드 디스크)는 노드 지표라 네임스페이스가 없다.
+# 리플레이용 사본(이름 앞 Replay, namespace="margin-watch-replay")은 deploy/replay/rules.sh 가 이 파일에서 만든다.
 groups:
   - name: margin-watch.collector
     rules:
       # ① 장중 체결 수신 중단.
-      #   조건: 세션이 열려 있고(collector_market_session_open == 1), 체결을 한 번이라도 받았고(0 은 '아직 없음'),
+      #   조건: 세션이 열려 있고(collector_market_session_open{namespace="margin-watch"} == 1), 체결을 한 번이라도 받았고(0 은 '아직 없음'),
       #         마지막 체결 수신 뒤 120초가 지났고, 종가 단일가 구간이 아니다.
       #   종가 단일가는 체결이 없어도 정상이다(docs/metrics.md). 시각을 여기에 적지 않고 collector 가 세션 캘린더로 계산한
       #   collector_closing_auction 을 쓴다. 고정 시각(15:35~15:45)으로 뺐을 때 마감이 16:45 인 2026-11-19 수능일에 오탐이 났다.
@@ -23,14 +28,14 @@ groups:
       - alert: CollectorNoTradeInSession
         expr: |
           (
-              (time() - collector_last_trade_received_timestamp_seconds) > 120
+              (time() - collector_last_trade_received_timestamp_seconds{namespace="margin-watch"}) > 120
             and
-              collector_last_trade_received_timestamp_seconds > 0
+              collector_last_trade_received_timestamp_seconds{namespace="margin-watch"} > 0
             and
-              collector_market_session_open == 1
+              collector_market_session_open{namespace="margin-watch"} == 1
           )
           unless on(job, instance)
-          collector_closing_auction == 1
+          collector_closing_auction{namespace="margin-watch"} == 1
         for: 2m
         labels:
           severity: critical
@@ -42,7 +47,7 @@ groups:
       #   히스토그램 칸 경계에 1초가 있어서 칸 안 보간 오차가 이 기준에서 가장 작다. 체결이 없으면 rate 가 0 이라 NaN 이고 알리지 않는다.
       - alert: CollectorIngestLatencyP95High
         expr: |
-          histogram_quantile(0.95, sum by (job, le) (rate(collector_receive_to_commit_seconds_bucket[5m]))) > 1
+          histogram_quantile(0.95, sum by (job, le) (rate(collector_receive_to_commit_seconds_bucket{namespace="margin-watch"}[5m]))) > 1
         for: 5m
         labels:
           severity: warning
@@ -54,7 +59,7 @@ groups:
       #   (그 경우는 collector_ws_state{state="BACKOFF"} 로 본다). 10분에 3번 이상이면 접속이 불안정하다고 본다(가정: 하루 한두 번은 정상).
       - alert: CollectorReconnectsFrequent
         expr: |
-          increase(collector_ws_reconnects_total[10m]) >= 3
+          increase(collector_ws_reconnects_total{namespace="margin-watch"}[10m]) >= 3
         labels:
           severity: warning
         annotations:
@@ -65,7 +70,7 @@ groups:
       #   kind="stream"(연결 중 빈틈)은 KIS 묶음 전송일 수 있어서 알리지 않는다.
       - alert: CollectorMissingVolume
         expr: |
-          increase(collector_missing_volume_total{kind="reconnect"}[10m]) > 0
+          increase(collector_missing_volume_total{namespace="margin-watch", kind="reconnect"}[10m]) > 0
         labels:
           severity: warning
         annotations:
@@ -80,9 +85,9 @@ groups:
       #   값($value)은 마지막 성공 뒤 지난 초다(첫 항이 왼쪽이라 그 값이 남는다).
       - alert: CollectorDailyCloseStale
         expr: |
-          (time() - collector_daily_close_last_success_timestamp_seconds) > 100 * 3600
+          (time() - collector_daily_close_last_success_timestamp_seconds{namespace="margin-watch"}) > 100 * 3600
           and
-          collector_daily_close_last_success_timestamp_seconds > 0
+          collector_daily_close_last_success_timestamp_seconds{namespace="margin-watch"} > 0
         for: 30m
         labels:
           severity: warning
@@ -116,9 +121,9 @@ groups:
       #   배치 INSERT 가 잠깐 풀을 많이 쓰는 것은 정상이라 5분 이어질 때만 알린다.
       - alert: DbConnectionsHigh
         expr: |
-          sum by (job, pool) (hikaricp_connections_active)
+          sum by (job, pool) (hikaricp_connections_active{namespace="margin-watch"})
           /
-          sum by (job, pool) (hikaricp_connections_max)
+          sum by (job, pool) (hikaricp_connections_max{namespace="margin-watch"})
           > 0.8
         for: 5m
         labels:

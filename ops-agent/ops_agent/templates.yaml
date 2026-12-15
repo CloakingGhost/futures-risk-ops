@@ -5,6 +5,7 @@
 #                group_by 라벨로 합친다(파드가 바뀌면 시리즈가 나뉘기 때문). 선택자만 쓴다.
 # type: gauge    칸 간격으로 PromQL 을 그대로 실행한다. $window = 칸 길이, $rate_window = max(칸 길이, 120초).
 # params         고를 수 있는 값 -> PromQL 에 치환할 지표 이름. 목록에 없는 값은 거절한다.
+# $namespace     읽기 대상 네임스페이스(kube.READ_NAMESPACE). 앱 지표는 모두 이것으로 묶는다(U6: 리플레이 환경이 같은 job 이름으로 뜬다).
 
 received_volume:
   title: 수신량
@@ -17,17 +18,17 @@ received_volume:
   columns:
     - name: received
       type: counter
-      expr: collector_messages_received_total
+      expr: collector_messages_received_total{namespace="$namespace"}
       group_by: [kind, tr_id]
     - name: session_open
       type: gauge
-      expr: max(max_over_time(collector_market_session_open[$window]))
+      expr: max(max_over_time(collector_market_session_open{namespace="$namespace"}[$window]))
     - name: closing_auction
       type: gauge
-      expr: max(max_over_time(collector_closing_auction[$window]))
+      expr: max(max_over_time(collector_closing_auction{namespace="$namespace"}[$window]))
     - name: subscribed
       type: gauge
-      expr: max(max_over_time(collector_ws_state{state="SUBSCRIBED"}[$window]))
+      expr: max(max_over_time(collector_ws_state{namespace="$namespace", state="SUBSCRIBED"}[$window]))
 
 latency_p95:
   title: 지연 p95
@@ -41,15 +42,15 @@ latency_p95:
   columns:
     - name: p95_seconds
       type: gauge
-      expr: histogram_quantile(0.95, sum by (le) (rate(${metric}_bucket[$rate_window])))
+      expr: histogram_quantile(0.95, sum by (le) (rate(${metric}_bucket{namespace="$namespace"}[$rate_window])))
       decimals: 3
     - name: samples
       type: counter
-      expr: ${metric}_count
+      expr: ${metric}_count{namespace="$namespace"}
       group_by: []
     - name: session_open
       type: gauge
-      expr: max(max_over_time(collector_market_session_open[$window]))
+      expr: max(max_over_time(collector_market_session_open{namespace="$namespace"}[$window]))
 
 reconnects:
   title: 재접속
@@ -58,14 +59,14 @@ reconnects:
   columns:
     - name: reconnects
       type: counter
-      expr: collector_ws_reconnects_total
+      expr: collector_ws_reconnects_total{namespace="$namespace"}
       group_by: []
     - name: backoff_seen
       type: gauge
-      expr: max(max_over_time(collector_ws_state{state="BACKOFF"}[$window]))
+      expr: max(max_over_time(collector_ws_state{namespace="$namespace", state="BACKOFF"}[$window]))
     - name: session_open
       type: gauge
-      expr: max(max_over_time(collector_market_session_open[$window]))
+      expr: max(max_over_time(collector_market_session_open{namespace="$namespace"}[$window]))
 
 missing_volume:
   title: 누락
@@ -75,20 +76,20 @@ missing_volume:
   columns:
     - name: missing_contracts
       type: counter
-      expr: collector_missing_volume_total
+      expr: collector_missing_volume_total{namespace="$namespace"}
       group_by: [kind]
     - name: session_open
       type: gauge
-      expr: max(max_over_time(collector_market_session_open[$window]))
+      expr: max(max_over_time(collector_market_session_open{namespace="$namespace"}[$window]))
 
 pod_restarts:
   title: 파드 재시작
   description: >-
-    margin-watch 네임스페이스의 컨테이너 재시작 증가분과 누적값(summary.cumulative_last). 파드 교체(새 파드)는 보이지 않는다.
+    대상 네임스페이스(보통 margin-watch)의 컨테이너 재시작 증가분과 누적값(summary.cumulative_last). 파드 교체(새 파드)는 보이지 않는다.
   columns:
     - name: restarts
       type: counter
-      expr: kube_pod_container_status_restarts_total{namespace="margin-watch"}
+      expr: kube_pod_container_status_restarts_total{namespace="$namespace"}
       group_by: [pod, container]
 
 db_connections:
@@ -98,7 +99,7 @@ db_connections:
   columns:
     - name: active_max
       type: gauge
-      expr: max by (job) (max_over_time(hikaricp_connections_active{namespace="margin-watch"}[$window]))
+      expr: max by (job) (max_over_time(hikaricp_connections_active{namespace="$namespace"}[$window]))
     - name: pool_max
       type: gauge
-      expr: max by (job) (hikaricp_connections_max{namespace="margin-watch"})
+      expr: max by (job) (hikaricp_connections_max{namespace="$namespace"})
