@@ -13,6 +13,9 @@ Set-Content -LiteralPath $fakeUv -Encoding UTF8 -Value @'
 $record = [ordered]@{
     args = @($args)
     webhook_matches = ($env:SLACK_AI_WEBHOOK -eq $env:FAKE_EXPECTED)
+    replay_matches = ($env:SLACK_REPLAY_WEBHOOK -eq $env:FAKE_EXPECTED)
+    ai_set = [bool]$env:SLACK_AI_WEBHOOK
+    replay_set = [bool]$env:SLACK_REPLAY_WEBHOOK
     other_key_set = [bool]$env:FAKE_OTHER_KEY
     uv_env = $env:UV_PROJECT_ENVIRONMENT
 }
@@ -25,7 +28,7 @@ function Check([string]$what, [bool]$ok) {
     # Write-Host: Invoke-Case 안에서 불려도 함수의 반환값에 섞이지 않게
     if ($ok) { Write-Host "  ok: $what" } else { Write-Host "  FAIL: $what"; $script:failed++ }
 }
-function Invoke-Case([string]$name, [string[]]$lines) {
+function Invoke-Case([string]$name, [string[]]$lines, [switch]$Replay) {
     Write-Host "== $name"
     $dir = Join-Path $root ([guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $dir | Out-Null
@@ -33,8 +36,8 @@ function Invoke-Case([string]$name, [string[]]$lines) {
     if ($null -ne $lines) { Set-Content -LiteralPath $envFile -Value $lines -Encoding UTF8 }
     $env:FAKE_RECORD = Join-Path $dir 'record.json'
     $env:FAKE_EXPECTED = $synthetic
-    Remove-Item Env:SLACK_AI_WEBHOOK, Env:UV_PROJECT_ENVIRONMENT, Env:FAKE_OTHER_KEY -ErrorAction SilentlyContinue
-    $output = & $wrapper -EnvFile $envFile -DataDir (Join-Path $dir 'data') -UvPath $fakeUv -ResponderArgs '--once' 2>&1 | Out-String
+    Remove-Item Env:SLACK_AI_WEBHOOK, Env:SLACK_REPLAY_WEBHOOK, Env:UV_PROJECT_ENVIRONMENT, Env:FAKE_OTHER_KEY -ErrorAction SilentlyContinue
+    $output = & $wrapper -EnvFile $envFile -DataDir (Join-Path $dir 'data') -UvPath $fakeUv -ResponderArgs '--once' -Replay:$Replay 2>&1 | Out-String
     $code = $LASTEXITCODE
     $logFile = Join-Path $dir 'data/responder.log'
     $logText = if (Test-Path -LiteralPath $logFile) { Get-Content -LiteralPath $logFile -Raw } else { '' }
@@ -65,6 +68,19 @@ foreach ($case in @(
     Check 'the responder was not started' ($null -eq $r.Record)
     Check 'the reason is in the log' ($r.Log -match 'ERROR ')
 }
+
+# -Replay(U6): #replay 웹훅만, 없으면 파일로만, 실 웹훅은 안 읽음, --target replay
+$r = Invoke-Case 'replay: only the replay webhook line' @("SLACK_AI_WEBHOOK=$synthetic", "SLACK_REPLAY_WEBHOOK=$synthetic") -Replay
+Check 'exit 0' ($r.Code -eq 0)
+Check 'the replay responder saw the replay value' ($r.Record.replay_matches -eq $true)
+Check 'the real webhook was not loaded' ($r.Record.ai_set -eq $false)
+Check 'runs with --target replay' ((@($r.Record.args) -join ' ') -match 'python -m ops_agent\.responder --log-file .+responder\.log --target replay --once$')
+$r = Invoke-Case 'replay: no replay line means files only' @("SLACK_AI_WEBHOOK=$synthetic") -Replay
+Check 'exit 0' ($r.Code -eq 0)
+Check 'no webhook at all' (($r.Record.ai_set -eq $false) -and ($r.Record.replay_set -eq $false))
+Check 'files-only is logged' ($r.Log -match 'INFO SLACK_REPLAY_WEBHOOK is not set')
+$r = Invoke-Case 'replay: two replay lines are refused' @("SLACK_REPLAY_WEBHOOK=$synthetic", "SLACK_REPLAY_WEBHOOK=$synthetic") -Replay
+Check 'exit 2' ($r.Code -eq 2)
 
 # 이전 응답기 끝내기: 명령줄에 모듈 이름과 같은 로그 경로가 든 가짜 프로세스를 띄워 둔다
 $shell = (Get-Process -Id $PID).Path
@@ -107,7 +123,7 @@ Check 'started: the old responder was stopped first' (Wait-Exit $old)
 Check 'started: the new one ran' (Test-Path -LiteralPath $env:FAKE_RECORD)
 
 Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
-Remove-Item Env:SLACK_AI_WEBHOOK, Env:UV_PROJECT_ENVIRONMENT, Env:FAKE_RECORD, Env:FAKE_EXPECTED -ErrorAction SilentlyContinue
+Remove-Item Env:SLACK_AI_WEBHOOK, Env:SLACK_REPLAY_WEBHOOK, Env:UV_PROJECT_ENVIRONMENT, Env:FAKE_RECORD, Env:FAKE_EXPECTED -ErrorAction SilentlyContinue
 if ($failed -gt 0) { Write-Output "FAILED: $failed check(s)"; exit 1 }
 Write-Output "OK: run-responder tests passed"
 exit 0

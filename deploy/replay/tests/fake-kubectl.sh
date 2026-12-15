@@ -8,7 +8,7 @@ case "$args" in
     *"allocatable.memory"*) echo "${FAKE_ALLOC:-8000000Ki}" ;;
     *" top node "*) echo "k3d-margin-watch-server-0 500m 12% ${FAKE_USED:-2000Mi} 25%" ;;
     *" get secret "*) exit 1 ;;
-    *" get --raw "*) echo '{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[1,"20000000000"]}]}}' ;;
+    *" get --raw "*) printf '{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[1,"%s"]}]}}\n' "${FAKE_DISK:-20000000000}" ;;
     *" get namespace "*) exit "${FAKE_NS_MISSING:-0}" ;;
     *" get pv "*) echo "" ;;
 esac

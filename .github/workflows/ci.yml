@@ -97,6 +97,8 @@ jobs:
           python-version: "3.13"
       - name: ops-agent/check.sh
         run: bash ops-agent/check.sh
+      - name: chaos/test-chaos.sh (fault injection guards, fake kubectl, uses the ops-agent uv env)
+        run: bash chaos/test-chaos.sh
 
   scripts:
     runs-on: ubuntu-24.04

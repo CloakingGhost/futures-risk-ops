@@ -39,7 +39,7 @@ SERVER_MODULES = {
 }
 STRUCTURED_OUTPUT_TOOL = "StructuredOutput"
 # 자식 프로세스(claude, MCP 서버)에 넘기지 않는 환경변수
-SECRET_VARS = frozenset({"SLACK_AI_WEBHOOK"})
+SECRET_VARS = frozenset({"SLACK_AI_WEBHOOK", "SLACK_REPLAY_WEBHOOK"})
 DROP_PREFIXES = ("ANTHROPIC_",)  # API 키가 있으면 구독 대신 API 과금으로 돌 수 있다
 # Claude Code 세션 안에서 응답기를 켰을 때 그 세션에 섞이지 않게 지운다(예약 작업에는 없는 값)
 SESSION_VARS = frozenset(

@@ -228,6 +228,24 @@ uv run --frozen python -m ops_agent.actions verify-audit --check-approvals [--an
 긴급 중단(`stop`)이 실행기 안의 스위치라면, 권한 자체를 빼는 방법은 `deploy/helm/ops-agent-rbac/values.yaml` 의 `operator.enabled: false` PR 이다.
 급하면 먼저 `kubectl --context k3d-margin-watch -n margin-watch delete rolebinding ops-agent-operator`(관리자). Argo CD 는 selfHeal 을 끄고 있어 바로 되살리지 않지만 다음 반영 때 되살리므로 PR 도 함께 낸다.
 
+## 리플레이 모드 (U6)
+
+리플레이 연습 환경(`margin-watch-replay`, [../deploy/replay/README.md](../deploy/replay/README.md))의 `Replay*` 알람을 조사한다. 연습 때만 손으로 띄우고 예약 작업으로 등록하지 않는다.
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File ops-agent\run-responder.ps1 -Replay           # 띄우기(상주)
+powershell -NoProfile -ExecutionPolicy Bypass -File ops-agent\run-responder.ps1 -Replay -Stop     # 끝내기
+uv run --frozen python -m ops_agent.responder --target replay --once --dry-run                     # 읽기만
+```
+
+| 무엇 | 실 응답기와 다른 점 |
+|---|---|
+| 알람 | `Replay` + 8개 이름이고 라벨 `env=replay` 인 것만. 조사·보고에는 접두어를 뗀 이름(런북 그대로) |
+| MCP | `claude`·MCP 서버에 `MW_TARGET_NAMESPACE=margin-watch-replay` 를 넘긴다. 세 서버가 시작할 때 한 번 읽어 그 네임스페이스만 본다(모델이 못 바꿈) |
+| 보고 | `%LOCALAPPDATA%\margin-watch\replay\responder\reports\*.md`. `.env` 에 `SLACK_REPLAY_WEBHOOK` 이 있으면 `[리플레이]` 를 붙여 `#replay` 에도. `SLACK_AI_WEBHOOK` 은 읽지 않는다 |
+| 상태·상한 | 같은 폴더의 `state.json`(시간당 4·하루 10 따로) |
+| 제안 조치 | 보고에만 적는다. 실행기 받은편지함에 넣지 않는다(승인 요청 없음) |
+
 ## 한계
 
 - 이 경계는 **MCP 도구만** 막는다. 같은 Claude Code 세션의 Bash 는 여전히 관리자 kubectl 을 쓴다. 조사를 도구로만 시키려면 `claude --tools "" --strict-mcp-config --mcp-config <설정>` 으로 연다.

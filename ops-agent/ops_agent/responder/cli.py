@@ -9,6 +9,8 @@
   --claude PATH        claude 대신 쓸 실행 파일(시험용 가짜). .py 면 지금 파이썬으로 실행한다
   --data-dir DIR       기록·상태 폴더(기본 %LOCALAPPDATA%\\margin-watch\\responder)
   --log-file FILE      로그를 stderr 대신 이 파일에 덧붙인다(예약 작업 래퍼 run-responder.ps1 이 쓴다)
+  --target replay      리플레이 연습(U6): Replay* 알람만, MCP 는 margin-watch-replay 만 읽음, 상태·상한·기록 따로,
+                       보고는 파일(+ SLACK_REPLAY_WEBHOOK 이 있으면 #replay), 제안 조치는 실행기에 넘기지 않음(responder/replay.py)
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ from ops_agent.common import KST
 from ops_agent.redact import redact
 from ops_agent.actions.store import Store
 from ops_agent.actions.store import default_data_dir as actions_data_dir
-from ops_agent.responder import batch, config, investigate, poll, prompt, propose, schema, slack, verify
+from ops_agent.responder import batch, config, investigate, poll, prompt, propose, replay, schema, slack, verify
 from ops_agent.responder.state import State, append_run, default_data_dir
 
 log = logging.getLogger("ops_agent.responder")
@@ -56,12 +58,17 @@ class Responder:
         version: str = "unknown",
         record: bool = True,
         actions_store: Store | None = None,
+        replay_mode: bool = False,
     ) -> None:
         self.cfg, self.state, self.data_dir = cfg, state, data_dir
         self.claude, self.send, self.clock, self.sleep = claude, send, clock, sleep
         self.investigator, self.version, self.record = investigator, version, record
         # 제안 조치를 넣을 실행기 받은편지함(U5). None 이면 제안을 넘기지 않는다(보고에 '실행기 연결 안 됨')
         self.actions_store = actions_store
+        # 리플레이 연습(U6): 제안을 실행기에 넘기지 않는다(actions_store 를 무시한다)
+        self.replay_mode = replay_mode
+        if replay_mode:
+            self.actions_store = None
 
     def handle(self, alerts: list[poll.Alert]) -> None:
         now = self.clock()
@@ -113,6 +120,7 @@ class Responder:
             "seen_at": _kst(seen_at),
             "model": self.cfg.model,
             "claude_version": self.version,
+            "target": "replay" if self.replay_mode else "real",
         }
         now = self.clock()
         cap = self.state.cap_reason(now, self.cfg.max_per_hour, self.cfg.max_per_day)
@@ -126,7 +134,7 @@ class Responder:
         outcome = investigate.Outcome(status="error")
         attempts = []
         for _ in range(2):
-            text = prompt.build(alerts, self.clock(), self.cfg.lookback_minutes)
+            text = prompt.build(alerts, self.clock(), self.cfg.lookback_minutes, replay=self.replay_mode)
             outcome = self.investigator(
                 text,
                 claude=self.claude,
@@ -161,10 +169,15 @@ class Responder:
         record["status"] = outcome.status
         if outcome.status == "ok" and outcome.report is not None:
             checked = verify.verify(outcome.report, outcome.calls, names)
-            proposal = propose.submit(
-                propose.decide(checked, alerts), alerts, self.actions_store, record["started_at"], self.clock()
-            )
-            message = slack.format_report(alerts, checked, self.cfg.runbook_base, propose.line(proposal))
+            if self.replay_mode:
+                proposal = propose.decide(checked, alerts)
+                proposal_text = replay.proposal_line(proposal)
+            else:
+                proposal = propose.submit(
+                    propose.decide(checked, alerts), alerts, self.actions_store, record["started_at"], self.clock()
+                )
+                proposal_text = propose.line(proposal)
+            message = slack.format_report(alerts, checked, self.cfg.runbook_base, proposal_text)
             record.update(
                 proposal={"action": proposal.action, "target": proposal.target, "dropped": proposal.dropped,
                           "request_id": proposal.request_id, "drill": proposal.drill},
@@ -224,6 +237,15 @@ def _shift_to_now(alerts: list[poll.Alert], now: datetime) -> list[poll.Alert]:
     return [dataclasses.replace(alert, starts_at=alert.starts_at + shift) for alert in alerts]
 
 
+def _replay_fetch(fetch: Callable[..., list[poll.Alert]]) -> Callable[..., list[poll.Alert]]:
+    """리플레이: Replay* 이름으로 읽고 env=replay 인 것만 접두어를 떼서 돌려준다."""
+
+    def fetch_replay(names: Any, **kwargs: Any) -> list[poll.Alert]:
+        return replay.strip(fetch(replay.targets(names), **kwargs))
+
+    return fetch_replay
+
+
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="python -m ops_agent.responder", description="margin-watch alert responder")
     parser.add_argument("--once", action="store_true", help="one poll cycle, then exit")
@@ -233,6 +255,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--claude", help="claude executable to use (tests use a fake)")
     parser.add_argument("--data-dir", type=Path, help="records and state (default under LOCALAPPDATA)")
     parser.add_argument("--log-file", type=Path, help="append logs to this file instead of stderr")
+    parser.add_argument("--target", choices=("real", "replay"), default="real",
+                        help="replay = drill environment margin-watch-replay (U6)")
     return parser.parse_args(argv)
 
 
@@ -249,14 +273,24 @@ def main(argv: list[str] | None = None, *, fetch: Callable[..., list[poll.Alert]
     except (config.ConfigError, OSError, ValueError) as error:
         log.error("cannot read config: %s", error)
         return 2
+    is_replay = args.target == "replay"
     webhook = None
-    if not args.dry_run:
+    if is_replay:
+        # 실 웹훅(SLACK_AI_WEBHOOK)은 읽지 않는다. #replay 웹훅은 있으면 쓰고 없으면 파일로만
+        try:
+            webhook = None if args.dry_run else replay.read_webhook()
+        except slack.SlackError as error:
+            log.error("%s", error)
+            return 2
+        replay.set_child_target()
+        fetch = _replay_fetch(fetch)
+    elif not args.dry_run:
         try:
             webhook = slack.read_webhook()
         except slack.SlackError as error:
             log.error("%s", error)
             return 2
-    data_dir = args.data_dir or default_data_dir()
+    data_dir = args.data_dir or (replay.default_data_dir() if is_replay else default_data_dir())
     claude = claude_command(args.claude)
 
     if args.once and args.dry_run and not args.fixture:
@@ -277,10 +311,11 @@ def main(argv: list[str] | None = None, *, fetch: Callable[..., list[poll.Alert]
         return 0
 
     version = investigate.claude_version(claude)
-    sender = make_sender(webhook)
+    sender = replay.make_sender(webhook, data_dir / "reports") if is_replay else make_sender(webhook)
     if args.fixture:
         try:
-            alerts = poll.parse_alerts(args.fixture.read_text(encoding="utf-8"), cfg.alerts)
+            body = args.fixture.read_text(encoding="utf-8")
+            alerts = replay.parse(body, cfg.alerts) if is_replay else poll.parse_alerts(body, cfg.alerts)
         except (OSError, poll.PollError) as error:
             log.error("cannot read fixture: %s", error)
             return 2
@@ -289,16 +324,18 @@ def main(argv: list[str] | None = None, *, fetch: Callable[..., list[poll.Alert]
             return 2
         responder = Responder(
             cfg, State(None), data_dir, claude=claude, send=sender, version=version, record=not args.dry_run,
-            actions_store=None if args.dry_run else Store(actions_data_dir()),
+            actions_store=None if args.dry_run or is_replay else Store(actions_data_dir()), replay_mode=is_replay,
         )
         responder.handle(_shift_to_now(alerts, utc_now()))
         return 0
 
     state = State(data_dir / "state.json")
     responder = Responder(
-        cfg, state, data_dir, claude=claude, send=sender, version=version, actions_store=Store(actions_data_dir())
+        cfg, state, data_dir, claude=claude, send=sender, version=version,
+        actions_store=None if is_replay else Store(actions_data_dir()), replay_mode=is_replay,
     )
-    log.info("responder started: model=%s claude=%s poll=%ss alerts=%d", cfg.model, version, cfg.poll_seconds, len(cfg.alerts))
+    log.info("responder started: target=%s model=%s claude=%s poll=%ss alerts=%d",
+             args.target, cfg.model, version, cfg.poll_seconds, len(cfg.alerts))
     failures = 0
     last_count = -1
     while True:
