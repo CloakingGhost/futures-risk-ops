@@ -36,6 +36,8 @@ if grep -q 'namespace="margin-watch"' "$tmp/replay.rules.yaml"; then fail "repla
 
 echo "== promtool check/test (replay copy)"
 cp deploy/replay/tests/replay.rules.test.yaml "$tmp/"
+# promtool 컨테이너는 nobody 로 돈다. 리눅스의 mktemp -d 는 0700 이라 읽지 못하므로 읽기 권한을 준다(CI, 2026-12-15)
+chmod a+rx "$tmp" && chmod a+r "$tmp"/*
 MSYS_NO_PATHCONV=1 docker run --rm -v "$ROOT:/work" -w "/work/$tmp" --entrypoint promtool "$PROMTOOL_IMAGE" check rules replay.rules.yaml
 MSYS_NO_PATHCONV=1 docker run --rm -v "$ROOT:/work" -w "/work/$tmp" --entrypoint promtool "$PROMTOOL_IMAGE" test rules replay.rules.test.yaml
 
