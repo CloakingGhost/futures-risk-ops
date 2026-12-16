@@ -16,12 +16,14 @@ esac
 failed=0
 ok() { echo "ok   $*"; }
 bad() { echo "FAIL $*"; failed=1; }
+warned=0
+warn() { echo "WARN $*"; warned=1; }
 
 count_sql() { # $1: 네임스페이스 함수(rkc|rokc_real), $2: SQL → 숫자 하나
     "$1" exec -i postgres-0 -- sh -c 'psql -X -q -t -A -U "$POSTGRES_USER" -d futures_risk_ops -f -' <<<"$2" | tr -d '\r '
 }
 
-PY=$(command -v python3 || command -v python) || die "python is required"
+PY=$(pick_python)
 
 prom() { # PromQL → 결과 JSON
     local q
@@ -47,8 +49,16 @@ probe() {
     rkc exec deployment/replayer -- bash -c "timeout 3 bash -c 'exec 3<>/dev/tcp/$1/$2' 2>/dev/null && echo open || echo closed" | tr -d '\r'
 }
 [ "$(probe toxiproxy 5432)" = open ] && ok "same namespace reachable (toxiproxy:5432)" || bad "same namespace not reachable; network check is not meaningful"
-[ "$(probe postgres.margin-watch.svc.cluster.local 5432)" = closed ] && ok "real postgres blocked" || bad "real postgres is reachable from $REPLAY_NS"
-[ "$(probe 1.1.1.1 443)" = closed ] && ok "internet blocked" || bad "internet is reachable from $REPLAY_NS"
+# [계획 V2] 2026-12-16 S6: 이 클러스터는 NetworkPolicy 를 시행하지 않는다(k3s 컨트롤러는 떠 있으나 파드 방화벽 체인이 없다).
+#   사용자 결정(A)으로 망이 열려 있는 것은 '알려진 예외'(WARN)로 두고, 대신 아래 4-1 의 비밀값 조건을 실패 조건으로 본다.
+#   시행되게 고치면 REPLAY_REQUIRE_NETPOL=1 로 다시 실패 조건으로 돌린다(docs/history/open-items.md).
+net_gap() { if [ "${REPLAY_REQUIRE_NETPOL:-0}" = 1 ]; then bad "$*"; else warn "$* (known gap: NetworkPolicy not enforced on this cluster, see open-items)"; fi; }
+[ "$(probe postgres.margin-watch.svc.cluster.local 5432)" = closed ] && ok "real postgres blocked" || net_gap "real postgres is reachable from $REPLAY_NS"
+[ "$(probe 1.1.1.1 443)" = closed ] && ok "internet blocked" || net_gap "internet is reachable from $REPLAY_NS"
+
+# 4-1. 망이 열려 있어도 실데이터에 닿을 열쇠가 없다: 리플레이 네임스페이스의 Secret 은 자체 DB 비밀번호와 helm 기록뿐
+others=$(rkc get secret -o name | sed 's#^secret/##' | grep -vE '^(postgres-credentials|sh\.helm\.release\.v1\..*)$' | tr '\n' ' ' || true)
+[ -z "${others// /}" ] && ok "replay namespace holds only its own DB secret and release records" || bad "unexpected secrets in $REPLAY_NS: $others"
 
 # 5. 지표는 리플레이 네임스페이스 라벨로 들어온다
 r=$(prom 'count(collector_ws_state{namespace="margin-watch-replay"})')
@@ -78,4 +88,4 @@ if [ "$after" = 1 ]; then
     [ "$hits" = 0 ] && ok "real responder/executor files mention no Replay* alert" || bad "$hits real responder/executor files mention Replay"
 fi
 
-[ "$failed" = 0 ] && echo "isolation OK" || { echo "isolation FAILED: stop here, run ./deploy/replay/down.sh"; exit 1; }
+[ "$failed" = 0 ] && { [ "$warned" = 0 ] && echo "isolation OK" || echo "isolation OK with known gaps (WARN above)"; } || { echo "isolation FAILED: stop here, run ./deploy/replay/down.sh"; exit 1; }

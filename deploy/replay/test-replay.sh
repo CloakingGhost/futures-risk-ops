@@ -36,6 +36,9 @@ grep -q 'set env deployment/replayer REPLAY_SPEED=10' "$FAKE_LOG" || fail "speed
 grep -q 'exec -i deployment/replayer' "$FAKE_LOG" || fail "replay file not uploaded"
 grep -q 'collector .*deploy/gitops/values/collector.yaml .*deploy/replay/values/collector.yaml' "$FAKE_LOG" || fail "collector values order"
 grep -q 'threshold: 21000 MB' "$tmp/out" || fail "disk threshold is not usage + 1GB: $(grep threshold "$tmp/out")"
+# 디스크 사용량은 실 알람 NodeDiskUsageHigh 와 같은 식으로 묻는다(k3d 에는 mountpoint="/" 가 없다, 2026-12-16)
+grep -q 'get --raw .*query=max%28%20node_filesystem_size_bytes%7Bfstype%21~' "$FAKE_LOG" || fail "disk query is not the real alarm's expression"
+grep -q 'mountpoint%3D%22%2F%22' "$FAKE_LOG" && fail "disk query still uses mountpoint=\"/\""
 
 echo "== bad arguments"
 for args in "" "--data" "--data $DATA --speed fast" "--data $tmp/none.csv" "--data README.md"; do
