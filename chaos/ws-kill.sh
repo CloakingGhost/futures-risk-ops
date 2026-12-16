@@ -18,7 +18,7 @@ done
 [[ "$times" =~ ^[1-6]$ && "$gap" =~ ^[0-9]+$ && "$down" =~ ^[0-9]+$ ]] && [ "$down" -le 60 ] || die "--times 1-6, --gap seconds, --down 0-60"
 require_replay_up
 if [ "$REVERT" = 1 ]; then
-    run rkc exec deploy/toxiproxy -- /toxiproxy-cli toxic remove --toxicName chaos-reset ws || true
+    MSYS_NO_PATHCONV=1 run rkc exec deploy/toxiproxy -- /toxiproxy-cli toxic remove --toxicName chaos-reset ws || true
     note revert "reset toxic removed from ws"
     exit 0
 fi

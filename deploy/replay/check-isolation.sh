@@ -84,7 +84,11 @@ if ckc get prometheusrule -n "$REAL_NS" -o name 2>/dev/null | grep -q replay; th
 if [ "$after" = 1 ]; then
     base="${LOCALAPPDATA:-$HOME/AppData/Local}/margin-watch"
     command -v cygpath >/dev/null 2>&1 && base=$(cygpath -u "$base")
-    hits=$(grep -rl 'Replay' "$base/responder" "$base/actions" 2>/dev/null | grep -v '/replay/' | wc -l | tr -d ' ')
+    # 기록 파일(.log·.jsonl·.json·.md)만 본다. 파이썬 가상환경(venv, 파일 수천 개)은 기록이 아니라 뺀다
+    # (2026-12-16 사용자 요청: 전체 검색이 2분 넘게 걸렸다). 찾은 것이 없을 때 grep 의 종료 코드 1 로 멈추지 않게 || true.
+    hits=$({ grep -rl --exclude-dir=venv --exclude-dir=.venv --exclude-dir=__pycache__ \
+        --include='*.log' --include='*.jsonl' --include='*.json' --include='*.md' \
+        'Replay' "$base/responder" "$base/actions" 2>/dev/null || true; } | { grep -v '/replay/' || true; } | wc -l | tr -d ' ')
     [ "$hits" = 0 ] && ok "real responder/executor files mention no Replay* alert" || bad "$hits real responder/executor files mention Replay"
 fi
 

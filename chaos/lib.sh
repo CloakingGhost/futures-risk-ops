@@ -77,8 +77,8 @@ pod_http() {
     run rkc exec "$1" -- bash -c "exec 3<>/dev/tcp/127.0.0.1/$2; printf '$3 $4 HTTP/1.0\r\n\r\n' >&3; tail -n 1 <&3"
 }
 
-toxi() { # Toxiproxy CLI(파드 안 localhost:8474)
-    run rkc exec deploy/toxiproxy -- /toxiproxy-cli "$@"
+toxi() { # Toxiproxy CLI(파드 안 localhost:8474). Git Bash 가 /toxiproxy-cli 를 Windows 경로로 바꾸지 않게 이 호출만 변환을 끈다(2026-12-16 S8)
+    MSYS_NO_PATHCONV=1 run rkc exec deploy/toxiproxy -- /toxiproxy-cli "$@"
 }
 
 pause() { # 시험은 CHAOS_SLEEP=0 으로 기다리지 않는다
