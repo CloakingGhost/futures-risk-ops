@@ -17,9 +17,12 @@ RUN --mount=type=cache,target=/root/.gradle \
 FROM eclipse-temurin:17-jre
 # 베이스 이미지가 다시 빌드되기 전에 나온 OS 보안 패치를 받는다. 2026-12-11 glibc CVE-2026-136270(HIGH)이
 # Ubuntu 에서는 고쳐졌는데 temurin 이미지에 아직 없어 CI Trivy 가 막혔다(docs/ci.md). 새 패키지는 설치하지 않는다
+# 2026-12-16 베이스(Ubuntu 26.04)에 딸린 /usr/bin/pebble(Go, apt 패키지 아님)이 Go stdlib HIGH 5건으로 Trivy 를 막았다.
+# 이 이미지는 pebble 을 쓰지 않고 apt 로도 못 고치므로 지운다(.trivyignore 로 숨기지 않는다)
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
+    && rm -f /usr/bin/pebble \
     && useradd --system --no-create-home --uid 10001 app
 WORKDIR /app
 COPY --from=build /app.jar app.jar

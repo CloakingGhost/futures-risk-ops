@@ -12,22 +12,28 @@
 #   4) 띄우기 직전(.env 확인을 통과한 뒤)에 같은 <DataDir> 를 쓰는 이전 응답기(uv·python 트리)를 끝낸다. Stop-ScheduledTask 는 이 래퍼(powershell)만
 #      끝내고 그 밑의 uv·python 은 남긴다(2026-12-12 U4 S9 에서 확인: 재시작 뒤 응답기가 둘 돌았다). 그래서 다시 띄우면 교체가 된다.
 # 응답기는 claude·MCP 서버를 띄울 때 SLACK_AI_WEBHOOK 을 넘기지 않는다(ops_agent/responder/investigate.py).
+#
+# -Replay(U6, 리플레이 연습 때 손으로만 띄운다. 예약 작업으로 등록하지 않는다):
+#   .env 에서 SLACK_REPLAY_WEBHOOK 줄 하나만 읽는다(없으면 보고를 파일로만 남긴다). SLACK_AI_WEBHOOK 은 읽지 않는다.
+#   기본 DataDir 는 %LOCALAPPDATA%\margin-watch\replay\responder 라서 실 응답기와 로그·상태가 다르고, -Stop 도 서로를 끝내지 않는다.
+#   응답기에 --target replay 를 넘긴다. 끝낼 때: run-responder.ps1 -Replay -Stop
 [CmdletBinding()]
 param(
     [string]$EnvFile = "",
     [string]$DataDir = "",
     [string]$UvPath = "uv",          # 시험용(test-run-responder.ps1 이 가짜를 넘긴다)
     [string[]]$ResponderArgs = @(),  # 응답기에 그대로 넘길 인자(예: --once)
-    [switch]$Stop                    # 이전 응답기만 끝내고 띄우지 않는다
+    [switch]$Stop,                   # 이전 응답기만 끝내고 띄우지 않는다
+    [switch]$Replay                  # 리플레이 연습 응답기(U6)
 )
 $ErrorActionPreference = 'Stop'
-$Name = 'SLACK_AI_WEBHOOK'
+$Name = if ($Replay) { 'SLACK_REPLAY_WEBHOOK' } else { 'SLACK_AI_WEBHOOK' }
 
 $opsAgent = $PSScriptRoot
 if (-not $EnvFile) { $EnvFile = Join-Path (Split-Path $opsAgent -Parent) '.env' }
 if (-not $DataDir) {
     if (-not $env:LOCALAPPDATA) { throw "LOCALAPPDATA is not set; pass -DataDir" }
-    $DataDir = Join-Path $env:LOCALAPPDATA 'margin-watch\responder'
+    $DataDir = if ($Replay) { Join-Path $env:LOCALAPPDATA 'margin-watch\replay\responder' } else { Join-Path $env:LOCALAPPDATA 'margin-watch\responder' }
 }
 New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
 $log = Join-Path $DataDir 'responder.log'
@@ -77,8 +83,13 @@ if (-not (Test-Path -LiteralPath $EnvFile -PathType Leaf)) {
     Write-Log "env file not found: $EnvFile"
     exit 2
 }
+$optional = $false
 $found = @(Get-Content -LiteralPath $EnvFile -Encoding UTF8 | Where-Object { $_ -match "^\s*$Name\s*=" })
-if ($found.Count -ne 1) {
+if ($Replay -and $found.Count -eq 0) {
+    # #replay 채널이 아직 없으면 보고를 파일로만 남긴다
+    $found = @("$Name=")
+    $optional = $true
+} elseif ($found.Count -ne 1) {
     Write-Log "$Name must appear exactly once in $EnvFile (found $($found.Count))"
     exit 2
 }
@@ -86,16 +97,22 @@ $value = ($found[0] -replace "^\s*$Name\s*=", '').Trim()
 if ($value.Length -ge 2 -and (($value[0] -eq '"' -and $value[-1] -eq '"') -or ($value[0] -eq "'" -and $value[-1] -eq "'"))) {
     $value = $value.Substring(1, $value.Length - 2).Trim()
 }
-if (-not $value) {
+if (-not $value -and -not $optional) {
     Write-Log "$Name is empty in $EnvFile"
     exit 2
 }
-[Environment]::SetEnvironmentVariable($Name, $value, 'Process')
+if ($value) {
+    [Environment]::SetEnvironmentVariable($Name, $value, 'Process')
+} else {
+    Write-Log "$Name is not set; replay reports go to files only" 'INFO'
+}
 Remove-Variable value, found
 
 # .env 확인을 통과한 뒤에만 이전 응답기를 끝낸다(새로 못 띄우는데 돌던 것까지 끝내지 않게)
 Stop-PreviousResponder | Out-Null
 $env:UV_PROJECT_ENVIRONMENT = Join-Path $DataDir 'venv'
-$arguments = @('run', '--frozen', '--directory', $opsAgent, 'python', '-m', 'ops_agent.responder', '--log-file', $log) + $ResponderArgs
+$arguments = @('run', '--frozen', '--directory', $opsAgent, 'python', '-m', 'ops_agent.responder', '--log-file', $log)
+if ($Replay) { $arguments += @('--target', 'replay') }
+$arguments += $ResponderArgs
 & $UvPath @arguments
 exit $LASTEXITCODE
