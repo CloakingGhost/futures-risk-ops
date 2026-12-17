@@ -7,6 +7,7 @@ import com.futuresriskops.collector.store.PostgresTestSupport;
 import com.futuresriskops.collector.store.TickBatchWriter;
 import com.futuresriskops.collector.store.TickTrade;
 import com.futuresriskops.collector.store.TickTradeRepository;
+import com.futuresriskops.collector.session.SessionCalendar;
 import com.futuresriskops.collector.session.TestCalendars;
 import com.futuresriskops.collector.ws.ApprovalKeyProvider;
 import com.futuresriskops.collector.ws.Backoff;
@@ -50,9 +51,12 @@ class IngestThroughputTest {
             sim.start();
             TickBatchWriter<TickTrade> writer = new TickBatchWriter<>(repo::insertBatch, 100_000, 500, 200);
             writer.start();
+            // 달력은 실제 collector 처럼 한 번만 읽는다. 체결마다 YAML 을 다시 읽으면(웹소켓 수신 스레드 안에서)
+            // 느린 PC 에서 처리량이 초당 수 건으로 떨어져 파이프라인이 아니라 YAML 해석 속도를 재게 된다(2026-12-17 진단)
+            SessionCalendar calendar = TestCalendars.standard();
             RealtimeClient client = new RealtimeClient(new OkHttpClient(),
                     "ws://127.0.0.1:" + sim.port() + "/tryitout", RealtimeClient.dayTrades(List.of("A01612")), ApprovalKeyProvider.simulator(),
-                    (t, at) -> writer.offer(TickTrade.of(t, at, TickTrade.Source.SIMULATOR, TestCalendars.standard())),
+                    (t, at) -> writer.offer(TickTrade.of(t, at, TickTrade.Source.SIMULATOR, calendar)),
                     new Backoff(Duration.ofSeconds(1), Duration.ofSeconds(1), Duration.ZERO, new Random(1)),
                     Clock.systemUTC());
             client.start();
