@@ -11,6 +11,28 @@ PROM=/api/v1/namespaces/monitoring/services/kube-prometheus-stack-prometheus:909
 
 die() { echo "error: $*" >&2; exit 1; }
 
+# 실제로 도는 python 이름. Windows 의 python3 는 스토어 안내용 껍데기일 수 있다(2026-12-16 S6 에서 발견).
+pick_python() {
+    local py
+    for py in python3 python; do "$py" -c '' >/dev/null 2>&1 && { echo "$py"; return; }; done
+    die "python is required"
+}
+
+# 노드 디스크 사용량(바이트, 소수 그대로). 실 알람 NodeDiskUsageHigh 의 식을 규칙 파일에서 읽어 max 만 전체로 바꿔 쓴다.
+# 식을 따로 두지 않는 이유: k3d 노드에는 mountpoint="/" 가 없어 그런 식은 빈 결과를 준다(2026-12-16 S6 에서 발견).
+# 실 알람과 같은 파일 시스템을 보아야 '실 기준 48GB 까지 남은 양'을 바르게 잰다.
+node_disk_used() {
+    local rules="$ROOT/deploy/helm/margin-watch-rules/files/margin-watch.rules.yaml" expr q py
+    expr=$(awk '/- alert: NodeDiskUsageHigh/ { f = 1; next }
+                f && /expr:/ { e = 1; next }
+                e && /^[[:space:]]*\) > / { print ")"; exit }
+                e { print }' "$rules" | tr -s ' \n' ' ' | sed 's/^ *max by (instance, device) (/max(/')
+    case "$expr" in "max( node_filesystem_size_bytes{"*") ") ;; *) die "could not read the NodeDiskUsageHigh expression from $rules" ;; esac
+    py=$(pick_python)
+    q=$("$py" -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$expr")
+    ckc get --raw "$PROM/api/v1/query?query=$q" | sed -n 's/.*"value":\[[^,]*,"\([0-9.e+]*\)"\].*/\1/p'
+}
+
 # 리플레이 네임스페이스 kubectl. -n 이나 --namespace 를 따로 넘기면 거절한다(다른 네임스페이스에 쓰지 않는다).
 rkc() {
     local a

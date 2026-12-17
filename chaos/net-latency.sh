@@ -16,7 +16,7 @@ done
 [[ "$ms" =~ ^[0-9]+$ ]] && [ "$ms" -ge 50 ] && [ "$ms" -le 5000 ] || die "--ms 50-5000"
 require_replay_up
 if [ "$REVERT" = 1 ]; then
-    run rkc exec deploy/toxiproxy -- /toxiproxy-cli toxic remove --toxicName chaos-latency pg || true
+    MSYS_NO_PATHCONV=1 run rkc exec deploy/toxiproxy -- /toxiproxy-cli toxic remove --toxicName chaos-latency pg || true
     note revert "latency toxic removed from pg"
     exit 0
 fi

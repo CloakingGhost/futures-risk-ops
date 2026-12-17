@@ -24,8 +24,7 @@ if [ "$REVERT" = 1 ]; then
 fi
 require_market_closed
 REAL_DISK_THRESHOLD=48000000000
-q='max(node_filesystem_size_bytes%7Bmountpoint%3D%22%2F%22%7D%20-%20node_filesystem_free_bytes%7Bmountpoint%3D%22%2F%22%7D)'
-used=$(ckc get --raw "$PROM/api/v1/query?query=$q" | sed -n 's/.*"value":\[[^,]*,"\([0-9.e+]*\)"\].*/\1/p')
+used=$(node_disk_used)
 [ -n "$used" ] || die "could not read node disk usage; not filling"
 awk -v u="$used" -v g="$gb" -v t="$REAL_DISK_THRESHOLD" 'BEGIN { exit !(u + g * 1e9 + 0.5e9 < t) }' \
     || { echo "error: filling ${gb}GB would bring the node near the real disk alarm (48GB); not filling" >&2; exit 5; }

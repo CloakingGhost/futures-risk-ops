@@ -92,8 +92,7 @@ rhelm upgrade --install risk "$ROOT/deploy/helm/risk" \
     -f "$ROOT/deploy/gitops/values/risk.yaml" -f "$ROOT/deploy/replay/values/risk.yaml"
 
 # ---------------------------------------------------------------- 4. 알람 규칙(Replay*)
-q=$(printf '%s' 'max(node_filesystem_size_bytes{mountpoint="/"} - node_filesystem_free_bytes{mountpoint="/"})' | sed 's/ /%20/g; s/{/%7B/g; s/}/%7D/g; s/"/%22/g; s/=/%3D/g')
-disk_used=$(ckc get --raw "$PROM/api/v1/query?query=$q" | sed -n 's/.*"value":\[[^,]*,"\([0-9.e+]*\)"\].*/\1/p')
+disk_used=$(node_disk_used)
 [ -n "$disk_used" ] || die "could not read node disk usage from Prometheus"
 threshold=$(awk -v u="$disk_used" 'BEGIN { printf "%.0f", u + 1e9 }')
 "$(dirname "$0")/rules.sh" --disk-threshold-bytes "$threshold" | rkc apply -f -

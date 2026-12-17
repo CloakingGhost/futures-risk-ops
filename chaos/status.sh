@@ -9,7 +9,7 @@ rkc get pods -l margin-watch/chaos --no-headers 2>/dev/null || true
 echo "== toxics"
 for p in ws pg; do
     printf '%s: ' "$p"
-    rkc exec deploy/toxiproxy -- /toxiproxy-cli inspect "$p" 2>/dev/null | tr -d '\r' | grep -E 'chaos-|None' | tr '\n' ' ' || true
+    MSYS_NO_PATHCONV=1 rkc exec deploy/toxiproxy -- /toxiproxy-cli inspect "$p" 2>/dev/null | tr -d '\r' | grep -E 'chaos-|None' | tr '\n' ' ' || true
     echo
 done
 echo "== replayer"

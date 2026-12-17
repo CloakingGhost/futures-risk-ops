@@ -1,6 +1,6 @@
 # 프로젝트 메모리 요약
 
-2026-12-15 기준. 2026-11-01 에 claude.ai 프로젝트 "마진워치"의 메모리를 옮겨 시작했다. 이 파일은 `CLAUDE.md` 에서 `@` 로 불러와 세션마다 읽힌다. 그래서 짧게 두고, 자세한 내용은 아래 `docs/history/` 파일에 나눴다. 그 파일들은 필요할 때만 읽는다.
+2026-12-16 기준. 2026-11-01 에 claude.ai 프로젝트 "마진워치"의 메모리를 옮겨 시작했다. 이 파일은 `CLAUDE.md` 에서 `@` 로 불러와 세션마다 읽힌다. 그래서 짧게 두고, 자세한 내용은 아래 `docs/history/` 파일에 나눴다. 그 파일들은 필요할 때만 읽는다.
 
 ## 목표
 
@@ -25,8 +25,9 @@ KIS API 로 코스피200 선물·옵션을 다루는 개인 개발자용 셀프 
 | U3 | 완료, PR #28·#30~#33 병합(2026-12-03~12-04). CI·필수 검사·GHCR·태그 PR, Argo CD 설치·인수(12/4 18:34~18:51, 사용자 결정으로 야간장 중). 남은 확인은 open-items | [ci.md](ci.md), [deploy-argocd.md](deploy-argocd.md), [portfolio/week2.md](portfolio/week2.md) |
 | U4 | 완료, PR #35·#36·#37·#39 와 기록 PR(2026-12-11~12-12). 알람이 울리면 Claude 가 MCP 읽기 도구만으로 조사해 `#alerts` 에 보고하는 응답기, 예약 작업 `mw-responder`. 시험 알람 첫 보고 약 35초 | [../ops-agent/README.md](../ops-agent/README.md), [ops-log](ops-log/2026-12-12-u4-responder.md), [ai-log](ai-log/2026-12-12-u4-responder-drills.md) |
 | U5 | 완료, PR #42~#48 과 기록 PR(2026-12-13~12-15). 응답기가 런북 조치 하나를 제안하고, 사람이 Slack `#approvals` 버튼이나 PC CLI 로 승인한 요청만 실행기(`mw-actions`)가 쓰기 계정으로 실행, 해시 체인 감사 로그. 실제 risk 재시작 승인 → 확인 32초, 승인 없는 실행 0 | [../ops-agent/README.md](../ops-agent/README.md), [ops-log](ops-log/2026-12-15-u5-actions.md), [portfolio/week3.md](portfolio/week3.md) |
+| U6 | 구현 PR #52·#53·#54 병합(2026-12-15), 연습(2026-12-16). 리플레이어·연습 구역 `margin-watch-replay`·장애 주입 6종·응답기 리플레이 모드. F1~F5 알람·보고, F6 는 파일이 짧아 미달. 섞임 없음, 단 클러스터가 NetworkPolicy 를 시행하지 않음(open-items) | [ops-log](ops-log/2026-12-16-u6-replay-chaos.md), [ai-log](ai-log/2026-12-16-u6-replay-responder.md), [../chaos/README.md](../chaos/README.md) |
 
-지금은 Day 10~20 을 날짜가 아니라 묶음 U1~U9 순서로 진행한다(사용자 결정, 2026-11-21). U1~U5 가 끝났다.
+지금은 Day 10~20 을 날짜가 아니라 묶음 U1~U9 순서로 진행한다(사용자 결정, 2026-11-21). U1~U6 를 진행했다(U6 는 F6 재시험이 남음).
 
 (지난 결정, 2026-11-01. Day 5·6 은 개발이 없는 날이라 지금은 따르지 않는다.) 일정상 2026-11-01 은 Day 6 를 시작할 날이지만, 밀린 Day 5 까지 포함해서 작업한다(사용자 결정, 2026-11-01). Day 5 를 먼저 끝내고 Day 6 로 넘어간다.
 
