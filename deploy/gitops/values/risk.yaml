@@ -4,5 +4,5 @@
 # 검사: deploy/gitops/check.sh
 image:
   repository: ghcr.io/cloakingghost/futures-risk-ops-risk
-  tag: "7118f2ba432b3350bc2a3ca667e30b8bb5f9ebd9"
+  tag: "b2676eae9a54c0eaf9acfafd70554001f458db67"
   pullPolicy: IfNotPresent
