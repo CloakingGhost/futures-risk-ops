@@ -85,12 +85,18 @@ def load_definitions(eval_dir: Path = EVAL_DIR) -> tuple[dict[str, dict], dict[s
         if not set(scn["expect"]) <= set(ALL_ALERTS):
             raise ValueError(f"{sid}: unknown alert in expect")
     for sid, ans in answers.items():
-        if ans["origin"] not in ("internal", "external", "not_incident"):
+        if not set(origins(ans)) <= {"internal", "external", "not_incident", "unknown"} or origins(ans)[0] == "unknown":
             raise ValueError(f"{sid}: bad origin")
     return scenarios, answers
 
 
 # ------------------------------------------------------------------ 채점(순수 함수)
+
+def origins(answer: dict) -> tuple[str, ...]:
+    """정답 구분. 한 값이나 목록(맞는 값이 여럿, 2026-12-18 사용자 결정 Q1·Q2). 첫 값이 대표(보고서에 쓴다)."""
+    value = answer["origin"]
+    return tuple(value) if isinstance(value, list) else (value,)
+
 
 def judge_cause(text: str, answer: dict) -> str:
     """'hit' | 'miss' | 'ask'. 맞음 키워드만 있으면 hit, 틀림 키워드만 있으면 miss, 아니면 사람에게(M7)."""
@@ -163,7 +169,10 @@ def score(scn: dict, ans: dict, inject_end: datetime | None, alert_start: dateti
     if proposed in ans.get("wrong_actions", []) and not proposal.get("dropped"):
         s.wrong_action = 1
     origin = record.get("origin", "unknown")
-    s.origin = "ask" if origin == "unknown" else ("hit" if origin == ans["origin"] else "miss")
+    if origin in origins(ans):
+        s.origin = "hit"
+    else:
+        s.origin = "ask" if origin == "unknown" else "miss"
     return s
 
 
@@ -272,7 +281,7 @@ def result_report(sid: str, scn: dict, ans: dict, res: dict, interim_path: str |
         "> 적지 않는 것: 실제 시세 가격, 키·토큰·웹훅 값, 계좌번호.",
         "",
         f"- 사고 번호: `{res['incident_id']}`",
-        f"- 구분(정답): {ORIGIN_KO[ans['origin']]}",
+        f"- 구분(정답): {' 또는 '.join(ORIGIN_KO[o] for o in origins(ans))}",
         f"- 환경: 리플레이 평가(`{REPLAY_NS}`, 시나리오 `{sid}`, {res['round_label']})",
         f"- 작성: TODO(사람) · AI 초안: {'있음(응답기 보고 ' + str(rec.get('posted_at')) + ')' if rec.get('posted_at') else '없음'}",
         f"- 중간보고서: {interim_path or '없음(1시간 안 해결)'}",

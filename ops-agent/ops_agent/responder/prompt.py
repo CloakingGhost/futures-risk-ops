@@ -24,12 +24,12 @@ HINTS: dict[str, str] = {
 
 
 RUNBOOK_DIR = Path(__file__).resolve().parents[3] / "docs" / "runbooks"
-STEP_CHARS = 160
+STEP_CHARS = 400  # 런북 한 단계가 잘리지 않게(1회차에서 ①-3·⑦-3 이 160자에서 잘렸다, 2026-12-18 Q5). 시험이 모든 단계가 들어가는지 본다
 _STEP = re.compile(r"^(\d)\.\s+(.*)")
 
 
 def runbook_steps(name: str, directory: Path = RUNBOOK_DIR) -> list[str]:
-    """런북 '## 조치' 절의 번호 목록(번호. 첫 160자). 파일이 없으면 빈 목록(U7 M3: runbook_step 을 고르게)."""
+    """런북 '## 조치' 절의 번호 목록(번호. 첫 STEP_CHARS 자). 파일이 없으면 빈 목록(U7 M3: runbook_step 을 고르게)."""
     try:
         text = (directory / f"{name}.md").read_text(encoding="utf-8")
     except OSError:
@@ -93,11 +93,12 @@ def build(alerts: tuple[Alert, ...], now: datetime, lookback_minutes: int, *, re
         "8. 답은 정해진 JSON 스키마로만 내고, 글은 한국어로 짧게 쓴다. 매수·매도 같은 투자 조언은 쓰지 않는다.",
         "9. proposed_action 은 런북의 조치가 지금 필요하다는 근거가 있을 때만 고른다. 고를 수 있는 것: "
         "restart_collector(CollectorNoTradeInSession 이고 수집이 멈춘 근거), restart_risk(DbConnectionsHigh 이고 risk 연결이 원인인 근거), "
-        "stop_collector(PodRestartingRepeatedly 가 collector 이고 되풀이해 죽는 근거). 그 밖에는 none. "
+        "stop_collector(PodRestartingRepeatedly 가 collector 이고 지금도 스스로 뜨지 못하는 근거: 컨테이너가 Running 이 아님·CrashLoopBackOff, "
+        "또는 시작 60초 안에 다시 죽음. 알람은 마지막 재시작 뒤 30분 동안 울리므로 알람만으로는 근거가 아니다. 다시 떠서 체결을 받고 있으면 none). 그 밖에는 none. "
         "hypothesis 에는 그 근거가 있는 원인 후보 번호(1부터)를 적는다. 근거가 없거나 이미 회복됐으면 none, hypothesis=0. "
         "응답기와 실행기가 다시 거르고, 실행은 사람이 승인할 때만 한다.",
-        "10. origin 은 1순위 원인이 어디에 있는지다: internal(이 서비스·PC·클러스터 안), external(PC 밖: KIS 서버·인터넷 회선·시장), "
-        "not_incident(장애가 아님, 예: 시장 매매가 멈춘 정상 공백), unknown(근거로 가릴 수 없음).",
+        "10. origin 은 1순위 원인이 어디에 있는지다: internal(이 서비스·PC·클러스터 안), external(PC 밖의 고장: KIS 서버·인터넷 회선), "
+        "not_incident(장애가 아님: 시장 매매가 멈춘 정상 공백 등), unknown(근거로 가릴 수 없음, 예: KIS 송출 멈춤과 시장 정지처럼 지표가 같을 때).",
         "11. runbook_step 은 아래 '런북 조치' 중 지금 사람이 할 일의 번호다. 가릴 수 없으면 0.",
     ]
     for name in dict.fromkeys(a.name for a in alerts):

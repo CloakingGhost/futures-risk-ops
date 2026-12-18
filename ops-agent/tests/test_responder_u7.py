@@ -53,3 +53,30 @@ def test_every_runbook_has_numbered_steps():
 def test_replay_prompt_does_not_say_faults_were_injected():
     text = prompt.build((ALERT,), START, 30, replay=True)
     assert "장애를 넣었다" not in text and "리플레이 연습 환경" in text
+
+
+def test_rule_10_puts_market_halt_only_under_not_incident():
+    """2026-12-18 사용자 결정 Q2: 시장 정지 = not_incident, external = KIS·회선. 같은 지표면 unknown."""
+    text = prompt.build((ALERT,), START, 30)
+    rule = next(line for line in text.splitlines() if line.startswith("10. origin"))
+    external = rule.split("external(", 1)[1].split(")", 1)[0]
+    assert "KIS" in external and "회선" in external and "시장" not in external
+    assert "시장 매매가 멈춘" in rule.split("not_incident(", 1)[1] and "지표가 같을 때" in rule
+
+
+def test_no_runbook_step_is_cut_in_the_prompt():
+    """1회차에서 ①-3·⑦-3 이 160자에서 잘렸다(2026-12-18 Q5). 지금은 모든 단계가 통째로 들어간다."""
+    for path in Path(prompt.RUNBOOK_DIR).glob("*.md"):
+        if path.stem == "README":
+            continue
+        section = path.read_text(encoding="utf-8").split("## 조치", 1)[1].split("\n## ", 1)[0]
+        full = [line.strip() for line in section.splitlines() if line.strip()[:1].isdigit()]
+        assert prompt.runbook_steps(path.stem) == full, path.stem
+
+
+def test_rule_9_stop_needs_the_collector_failing_now_not_just_the_alert():
+    text = prompt.build((ALERT,), START, 30)
+    rule = next(line for line in text.splitlines() if line.startswith("9. proposed_action"))
+    stop = rule.split("stop_collector(", 1)[1]
+    assert "지금도 스스로 뜨지 못하는" in stop and "60초" in stop and "알람만으로는 근거가 아니다" in stop
+    assert "받고 있으면 none" in stop

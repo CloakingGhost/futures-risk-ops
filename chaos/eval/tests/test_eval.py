@@ -199,3 +199,20 @@ def test_daily_cap_skips_unless_detect_only(tmp_path, defs, monkeypatch):
     assert _runner(tmp_path, defs).run_one("F6", 1)["skipped"].endswith("하루 상한")
     res = _runner(tmp_path, defs, detect_only=True).run_one("F6", 1)
     assert "skipped" not in res and res["error"] == "inject failed with exit 9"   # 상한을 지나 주입까지 갔다
+
+
+def test_e1_e3_accept_unknown_origin_others_do_not(defs):
+    """2026-12-18 사용자 결정 Q1·Q2: E1·E3 은 지표가 같아 '모름'도 맞음. 그 밖의 사고에서 '모름'은 사람에게 묻는다."""
+    scenarios, answers = defs
+    for sid in ("E1", "E3"):
+        assert ev.score(scenarios[sid], answers[sid], T0, T0, record(origin="unknown")).origin == "hit"
+    assert ev.score(scenarios["E3"], answers["E3"], T0, T0, record(origin="not_incident")).origin == "hit"
+    assert ev.score(scenarios["E3"], answers["E3"], T0, T0, record(origin="internal")).origin == "miss"
+    assert ev.score(scenarios["E1"], answers["E1"], T0, T0, record(origin="not_incident")).origin == "miss"
+    assert ev.score(scenarios["F3"], answers["F3"], T0, T0, record(origin="unknown")).origin == "ask"
+    assert [sid for sid, a in answers.items() if "unknown" in ev.origins(a)] == ["E1", "E3"]
+
+
+def test_report_names_every_accepted_origin(defs):
+    res = _result(defs, "E3")
+    assert "구분(정답): 장애 아님 또는 모름" in ev.result_report("E3", defs[0]["E3"], defs[1]["E3"], res, None)
