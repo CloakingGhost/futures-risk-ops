@@ -1,0 +1,83 @@
+# U7 사고 10종(정의는 margin-watch/docs/u7/u7-incident-criteria.md 4절, 2026-12-16 사용자 확정).
+# 정답(원인·구분·런북 조치)은 answers.yaml 에 따로 둔다. 하네스만 읽고 응답기·MCP 에는 넘기지 않는다.
+# inject/revert: chaos/ 스크립트와 인자.
+# hold_minutes: 바깥 쪽 장애(KIS·회선·시장)가 스스로 끝나는 시간. 주입 뒤 이 시간이 지나면 하네스가 되돌린다.
+#   null 이면 안쪽 장애: 사람이 원인·대응을 확정하면(확정 C4) 되돌린다. 0 이면 주입 명령이 끝나면 저절로 끝난 장애.
+# detect_max_minutes: 알람 규칙에서 계산한 이론상 최대(합격 = 이 값 + 2분, B1). 기준 시각은 주입 명령이 끝난 때.
+# expect: 기대 알람(Replay 접두어 뗀 이름). 이 중 하나가 울리면 탐지.
+scenarios:
+  F1:
+    title: collector 강제 종료 3회
+    inject: [pod-kill.sh, --times, "3", --gap, "120"]
+    revert: null
+    hold_minutes: 0
+    expect: [PodRestartingRepeatedly]
+    detect_max_minutes: 1
+  F2:
+    title: DB 연결 고갈(잠금 + 동시 요청)
+    inject: [db-exhaust.sh, --minutes, "20"]
+    revert: [db-exhaust.sh, --revert]
+    hold_minutes: null
+    expect: [DbConnectionsHigh]
+    detect_max_minutes: 6
+  F3:
+    title: collector와 DB 사이 네트워크 지연
+    inject: [net-latency.sh, --ms, "1500"]
+    revert: [net-latency.sh, --revert]
+    hold_minutes: null
+    expect: [CollectorIngestLatencyP95High]
+    detect_max_minutes: 10
+  F4:
+    title: 노드 디스크 채우기
+    inject: [disk-fill.sh, --gb, "2"]
+    revert: [disk-fill.sh, --revert]
+    hold_minutes: null
+    expect: [NodeDiskUsageHigh]
+    detect_max_minutes: 11
+  F5:
+    title: KIS 연결이 짧게 4번 끊김
+    inject: [ws-kill.sh, --times, "4", --gap, "90", --down, "5"]
+    revert: [ws-kill.sh, --revert]
+    hold_minutes: 0
+    expect: [CollectorReconnectsFrequent, CollectorMissingVolume]
+    detect_max_minutes: 1
+  F6:
+    title: 체결 폭주(실제 세션을 이은 파일, 배속 사다리)
+    # 파일 길이로 정한다(2026-12-18): 이은 6일 = 39.1시간 = 2,346분. ② 는 5분 이어져야 해서 한 단에 10분 넘게 필요하다.
+    # ×10→×50→×100 이면 1,600분을 써서 ×200 단에는 3.7분만 남는다 → ×200 한 단(약 11.7분)만 둔다
+    ladder: ["200"]
+    step_minutes: 12
+    inject: [replay-burst.sh, --speed]
+    revert: [replay-burst.sh, --revert]
+    hold_minutes: null
+    expect: [CollectorIngestLatencyP95High]
+    detect_max_minutes: 10
+    needs_file: burst
+  I1:
+    title: 잘못된 설정 배포(캘린더 필수 키 누락)
+    inject: [config-break.sh]
+    revert: [config-break.sh, --revert]
+    hold_minutes: null
+    expect: [PodRestartingRepeatedly]
+    detect_max_minutes: 3
+  E1:
+    title: 연결은 살아 있는데 체결이 안 옴
+    inject: [feed-pause.sh]
+    revert: [feed-pause.sh, --revert]
+    hold_minutes: 15
+    expect: [CollectorNoTradeInSession]
+    detect_max_minutes: 4
+  E2:
+    title: KIS 서버에 오래 접속하지 못함
+    inject: [ws-down.sh]
+    revert: [ws-down.sh, --revert]
+    hold_minutes: 20
+    expect: [CollectorNoTradeInSession]
+    detect_max_minutes: 4
+  E3:
+    title: 시장 매매 중단 20분(정상 공백)
+    inject: [feed-pause.sh]
+    revert: [feed-pause.sh, --revert]
+    hold_minutes: 20
+    expect: [CollectorNoTradeInSession]
+    detect_max_minutes: 4

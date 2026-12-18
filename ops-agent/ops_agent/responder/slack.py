@@ -26,6 +26,7 @@ MAX_CHARS = 3000
 POST_TIMEOUT = 10
 FOOTER = "_AI 가 만든 분석이다. 조치 전에 사람이 확인한다. 기준은 런북이다._"
 STATUS_KO = {"ongoing": "계속됨", "recovered": "회복됨", "not_reproduced": "재현 안 됨", "unknown": "모름"}
+ORIGIN_KO = {"internal": "내부(내 서비스·PC·클러스터)", "external": "외부(KIS·회선·시장)", "not_incident": "장애 아님", "unknown": "모름"}
 NOTICE_KO = {
     "cap_hour": "AI 조사 생략(상한: 시간당 조사 수)",
     "cap_day": "AI 조사 생략(상한: 하루 조사 수)",
@@ -91,7 +92,11 @@ def _fit(head: str, body: list[str], tail: list[str]) -> str:
 def format_report(alerts: tuple[Alert, ...], verified: Verified, runbook_base: str, proposal: str = "") -> str:
     """proposal 은 propose.line() 이 만든 '제안 조치' 줄(응답기가 만든 글, 모델 글은 그 안에서 이스케이프됨)."""
     report = verified.report
-    body = [f"*요약* {escape(report.summary)}", f"*지금 상태* {STATUS_KO.get(report.status_now, '모름')}"]
+    body = [
+        f"*요약* {escape(report.summary)}",
+        f"*지금 상태* {STATUS_KO.get(report.status_now, '모름')}",
+        f"*구분* {ORIGIN_KO.get(report.origin, '모름')}",
+    ]
     if report.hypotheses:
         body.append("*원인 후보*")
         for index, hypothesis in enumerate(report.hypotheses, 1):
@@ -108,6 +113,8 @@ def format_report(alerts: tuple[Alert, ...], verified: Verified, runbook_base: s
         body.append("*확인하지 못한 것*")
         body.extend(f"• {escape(item)}" for item in report.not_checked)
     runbook = f"*런북* {runbook_link(runbook_base, report.runbook)}"
+    if report.runbook_step:
+        runbook += f" 조치 {report.runbook_step}"
     if verified.runbook_corrected:
         runbook += " _(모델이 고른 런북이 알람과 달라 알람 이름으로 바꿈)_"
     return _fit(header(alerts), body, [*([proposal] if proposal else []), runbook, FOOTER])

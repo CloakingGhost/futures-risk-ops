@@ -11,5 +11,8 @@ case "$args" in
     *" get --raw "*) printf '{"status":"success","data":{"resultType":"vector","result":[{"metric":{},"value":[1,"%s"]}]}}\n' "${FAKE_DISK:-20000000000}" ;;
     *" get namespace "*) exit "${FAKE_NS_MISSING:-0}" ;;
     *" get pv "*) echo "" ;;
+    *" -n margin-watch get deployment collector "*) echo "${FAKE_REAL_COLLECTOR:-1}" ;;
+    *" -n margin-watch get pods -l app.kubernetes.io/name=collector "*) [ "${FAKE_REAL_PODS:-1}" = 0 ] || echo pod/collector-0 ;;
+    *" -n margin-watch-replay get configmap collector-session-calendar "*) printf 'timezone: Asia/Seoul\nclosing_auction_minutes: 10\n' ;;
 esac
 exit 0

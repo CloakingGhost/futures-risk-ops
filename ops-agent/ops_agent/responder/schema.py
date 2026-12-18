@@ -24,6 +24,9 @@ SOURCE_OF_TOOL = {tool: SOURCE_OF_SERVER[server] for server, tools in SERVER_TOO
 SOURCES = ("metric", "log", "k8s")
 CONFIDENCE = ("높음", "보통", "낮음")
 STATUS = ("ongoing", "recovered", "not_reproduced", "unknown")
+# 원인이 어디에 있나(U7 M3): 내 서비스·PC·클러스터 안 / PC 밖(KIS·회선·시장) / 장애가 아님(예: 시장 매매 중단) / 모름
+ORIGINS = ("internal", "external", "not_incident", "unknown")
+MAX_RUNBOOK_STEP = 9  # 런북 '조치' 절 번호(1부터). 0 = 모름
 NO_RUNBOOK = "none"
 
 SUMMARY_MAX = 300
@@ -85,6 +88,9 @@ class Report(BaseModel):
     not_checked: list[Annotated[str, Field(max_length=NOT_CHECKED_ITEM_MAX)]] = Field(max_length=MAX_NOT_CHECKED)
     # CLI 스키마에서는 필수다. 여기 기본값은 U5 전 형식의 보고(시험 자료)를 읽으려는 것
     proposed_action: ProposedAction = Field(default_factory=_no_proposal)
+    # U7 M3. CLI 스키마에서는 필수, 기본값은 U7 전 형식의 보고를 읽으려는 것
+    origin: Literal[ORIGINS] = "unknown"  # type: ignore[valid-type]
+    runbook_step: int = Field(default=0, ge=0, le=MAX_RUNBOOK_STEP)
 
 
 def _string(max_length: int, min_length: int = 0) -> dict[str, Any]:
@@ -130,5 +136,7 @@ def json_schema(alerts: tuple[str, ...]) -> dict[str, Any]:
                     "why": _string(WHY_MAX),
                 }
             ),
+            "origin": {"type": "string", "enum": list(ORIGINS)},
+            "runbook_step": {"type": "integer", "minimum": 0, "maximum": MAX_RUNBOOK_STEP},
         }
     )

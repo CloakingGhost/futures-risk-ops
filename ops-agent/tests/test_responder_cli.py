@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from ops_agent.responder import cli, investigate, poll
+from ops_agent.responder import cli, investigate, poll, schema
 from ops_agent.responder.config import load
 from ops_agent.responder.state import State
 
@@ -80,6 +80,7 @@ def test_new_alert_is_investigated_verified_and_posted_after_the_original_alert(
     # 시작 뒤 35초(min_post_delay_seconds)보다 먼저 올리지 않는다
     assert record["first_report_seconds"] >= load().min_post_delay_seconds
     assert record["dropped_evidence"] == 0 and record["hypotheses"] == 1
+    assert record["causes"] and record["origin"] in schema.ORIGINS and record["runbook"] and record["runbook_step"] >= 0
     assert record["attempts"][0]["usage"]["output_tokens"] == 20
 
 

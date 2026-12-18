@@ -1,6 +1,6 @@
 # chaos/ 공통(source 로 읽는다). 장애 주입은 리플레이 네임스페이스에만, 장이 닫혔을 때만 한다(U6 D4·D6).
 #   종료 코드 2: 대상이 리플레이 네임스페이스가 아님   3: 장이 열렸거나 20분 안에 열림   4: 장 시간을 판단하지 못함
-# 우회 옵션은 없다. 쓰기 kubectl 은 deploy/replay/lib.sh 의 rkc(네임스페이스 고정)로만 간다.
+# 우회 옵션은 없다. 단 실 collector 가 0 대(레플리카 0, 파드 0)면 장중에도 주입한다(2026-12-18 사용자 결정, U7). 쓰기 kubectl 은 deploy/replay/lib.sh 의 rkc(네임스페이스 고정)로만 간다.
 # 각 스크립트 공통 옵션: --dry-run(실행할 명령만 출력, kubectl 쓰기 0), --revert(되돌리기).
 
 . "$(dirname "${BASH_SOURCE[0]}")/../deploy/replay/lib.sh"
@@ -41,9 +41,24 @@ require_market_closed() {
     echo "$out" | tr -d '\r'
     case "$rc" in
         0) ;;
-        3) echo "error: refusing to inject while the market is open (real collection must not be disturbed)" >&2; exit 3 ;;
+        3)
+            # 2026-12-18 사용자 결정(U7): 실 collector 를 0 대로 내렸을 때만 장중 주입을 허용한다(실 수집이 없으니 방해할 것이 없다).
+            # 레플리카 수와 남은 파드 수를 읽기로만 확인하고, 하나라도 0 이 아니면 지금처럼 거절한다.
+            if [ "$(real_collector_replicas)" = "0 0" ]; then
+                echo "note: market is open but the real collector is stopped (replicas 0); injecting (user decision 2026-12-18)"
+                return 0
+            fi
+            echo "error: refusing to inject while the market is open (real collection must not be disturbed)" >&2; exit 3 ;;
         *) echo "error: could not decide market hours; not injecting" >&2; exit 4 ;;
     esac
+}
+
+# 실 collector 의 '원하는 레플리카 수 + 떠 있는 파드 수'(예: "0 0"). 읽기만 한다. 읽지 못하면 빈 값(= 거절 쪽)
+real_collector_replicas() {
+    local spec pods
+    spec=$(rokc_real get deployment collector -o 'jsonpath={.spec.replicas}' 2>/dev/null | tr -d '\r') || spec=""
+    pods=$(rokc_real get pods -l app.kubernetes.io/name=collector -o name 2>/dev/null | grep -c . || true)
+    [ -n "$spec" ] && echo "$spec $pods"
 }
 
 # 리플레이 네임스페이스가 떠 있어야 한다

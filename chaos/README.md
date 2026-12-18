@@ -1,4 +1,4 @@
-# chaos — 장애 주입 6종 (U6)
+# chaos — 장애 주입 6종 (U6) + 3종 (U7)
 
 리플레이 연습 환경(`margin-watch-replay`, [../deploy/replay/README.md](../deploy/replay/README.md))에 장애를 일부러 넣고, 기대 알람이 울리는지·AI 응답기 보고가 맞는지·런북대로 풀리는지 본다.
 
@@ -7,7 +7,7 @@
 | 장치 | 동작 |
 |---|---|
 | 대상 고정 | 모든 쓰기 kubectl 은 `deploy/replay/lib.sh` 의 `rkc` 로 가고 `-n margin-watch-replay` 가 붙는다. `--namespace`·`CHAOS_NAMESPACE` 로 다른 값을 주면 **종료 코드 2** |
-| 장 시간 | 실데이터 세션 캘린더(`config/session-calendar.yaml`)로 지금 장이 열렸거나 20분 안에 열리면 **종료 코드 3**, 판단 못 하면 4. 우회 옵션 없음. `--revert` 는 언제든 된다 |
+| 장 시간 | 실데이터 세션 캘린더(`config/session-calendar.yaml`)로 지금 장이 열렸거나 20분 안에 열리면 **종료 코드 3**, 판단 못 하면 4. 우회 옵션 없음. **예외(2026-12-18 사용자 결정, U7)**: 실 collector 가 0 대(레플리카 0, 파드 0)면 장중에도 주입한다(읽기 kubectl 로 확인, 실 수집이 없으니 방해할 것이 없다). `--revert` 는 언제든 된다 |
 | 미리 보기 | `--dry-run` 은 실행할 명령만 출력(kubectl 쓰기 0, 기록 안 함) |
 | 되돌리기 | `--revert`(독 제거·파드 삭제·배속 1). 그래도 안 풀리면 `./deploy/replay/down.sh` |
 | 디스크 | F4 는 지금 노드 사용량 + 채울 양이 실 알람 기준(48GB)의 0.5GB 안으로 들어가면 거절(종료 5). 최대 2GB |
@@ -26,6 +26,16 @@
 | F4 | `disk-fill.sh [--gb 2]` | 노드 디스크에 emptyDir 로 2GB | `NodeDiskUsageHigh` 사본(⑤, 기준 = up.sh 때 사용량 + 1GB) | [NodeDiskUsageHigh](../docs/runbooks/NodeDiskUsageHigh.md) | `--revert`(파드 삭제) |
 | F5 | `ws-kill.sh [--times 4] [--gap 90] [--down 5]` | Toxiproxy `ws`(리플레이어→collector)를 5초씩 4번 끊기 | `CollectorReconnectsFrequent`(③)·`CollectorMissingVolume`(④) | [③](../docs/runbooks/CollectorReconnectsFrequent.md)·[④](../docs/runbooks/CollectorMissingVolume.md) | `--revert`(독 제거) |
 | F6 | `replay-burst.sh --speed 10` → 50 → 1000 | 리플레이어 배속 사다리 | `CollectorIngestLatencyP95High`(②). 안 울리면 그 배속과 지표를 적고 다음 단 | [CollectorIngestLatencyP95High](../docs/runbooks/CollectorIngestLatencyP95High.md) | `--revert`(배속 1) |
+
+## U7 에 더한 3종 (사고 평가용, `eval/README.md`)
+
+| | 스크립트 | 주입 | 기대 알람 | 되돌리기 |
+|---|---|---|---|---|
+| I1 | `config-break.sh` | 리플레이 캘린더 ConfigMap 에서 필수 키 `closing_auction_minutes` 를 빼고 collector 재시작(시작 때 검사에서 실패를 되풀이) | ⑦ | `--revert`(calendar.sh 로 원래 캘린더, 재시작) |
+| E1·E3 | `feed-pause.sh` | 리플레이어 일시정지(연결·PINGPONG 유지, 체결만 멈춤) | ① | `--revert`(다시 재생) |
+| E2 | `ws-down.sh` | Toxiproxy `ws` 에 reset_peer 독을 넣고 둔다(재접속이 계속 실패) | ① | `--revert`(독 제거) |
+
+셋 다 셸을 붙잡지 않는다(주입하고 끝, 되돌리기는 평가 하네스가 시간에 맞춰 부른다). U7 부터 `db-exhaust.sh`·`disk-fill.sh` 의 파드 이름은 실제 있을 법한 이름(`report-batch-xxxx` 등)이고 되돌리기는 라벨 `margin-watch/chaos` 로 찾는다(AI 가 이름만 보고 원인을 맞히지 않게).
 
 ①(`CollectorNoTradeInSession`)은 따로 넣지 않는다: 리플레이 파일이 끝나면 조용해져 저절로 울린다(파일 끝 = 장애 아님. 연습 기록에서 구분한다). ⑧(일봉)은 리플레이 collector 가 일봉을 받지 않아(키 없음) 연습 대상이 아니다.
 
