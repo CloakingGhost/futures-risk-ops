@@ -48,6 +48,8 @@ public final class KisApprovalKeyClient implements ApprovalKeyProvider {
     private final ObjectMapper json = new ObjectMapper();
     private volatile String cached;
     private volatile Instant expiresAt;
+    /** 거절당했을 때 로그에 적을 환경변수 이름(값이 아니다). */
+    private final String envNames;
 
     /**
      * @param env          보통 {@code System.getenv()}
@@ -66,6 +68,7 @@ public final class KisApprovalKeyClient implements ApprovalKeyProvider {
         this.ttl = ttl;
         this.http = http;
         this.restBaseUrl = restBaseUrl.endsWith("/") ? restBaseUrl.substring(0, restBaseUrl.length() - 1) : restBaseUrl;
+        this.envNames = appKeyEnv + " and " + appSecretEnv;
         this.appKey = required(env, appKeyEnv);
         this.appSecret = required(env, appSecretEnv);
     }
@@ -136,7 +139,8 @@ public final class KisApprovalKeyClient implements ApprovalKeyProvider {
                 .build();
         try (Response res = http.newCall(req).execute()) {
             if (!res.isSuccessful()) {
-                throw new IllegalStateException("approval request failed with HTTP " + res.code());
+                throw new IllegalStateException("approval request failed with HTTP " + res.code()
+                        + (res.code() >= 400 && res.code() < 500 ? " (check environment variables " + envNames + ")" : ""));
             }
             JsonNode node = json.readTree(res.body().string());
             String key = node.path("approval_key").asText("");

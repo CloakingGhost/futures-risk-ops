@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
+import okhttp3.HttpUrl;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -32,6 +33,13 @@ public record CollectorProperties(boolean enabled, TickTrade.Source source, Stri
                                   Reconnect reconnect, Duration wsPingInterval, Session session, Duration stallThreshold,
                                   boolean backfillTradeDates, Approval approval, Batch batch, Instruments instruments,
                                   LocalDateTime clockStart) {
+
+    public CollectorProperties {
+        // 형식이 틀린 주소는 접속 스레드에서 예외가 나 재접속도 하지 않은 채 조용히 멈춘다. 그래서 시작에서 거른다
+        if (wsUrl != null && (!wsUrl.matches("(?i)wss?://.+") || HttpUrl.parse(wsUrl.replaceFirst("(?i)^ws", "http")) == null)) {
+            throw new IllegalArgumentException("collector.ws-url (COLLECTOR_WSURL) must be a ws:// or wss:// address");
+        }
+    }
 
     /** 설정이 없을 때: 고정 종목, 호가 끔, 마스터 끔(Day 2 까지의 동작). */
     public Instruments instrumentsOrDefault() {
