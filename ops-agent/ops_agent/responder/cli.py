@@ -29,7 +29,7 @@ from ops_agent.common import KST
 from ops_agent.redact import redact
 from ops_agent.actions.store import Store
 from ops_agent.actions.store import default_data_dir as actions_data_dir
-from ops_agent.responder import batch, config, investigate, poll, prompt, propose, replay, schema, slack, verify
+from ops_agent.responder import batch, closing, config, investigate, poll, prompt, propose, replay, schema, slack, verify
 from ops_agent.responder.state import State, append_run, default_data_dir
 
 log = logging.getLogger("ops_agent.responder")
@@ -59,6 +59,7 @@ class Responder:
         record: bool = True,
         actions_store: Store | None = None,
         replay_mode: bool = False,
+        audit_dir: Path | None = None,
     ) -> None:
         self.cfg, self.state, self.data_dir = cfg, state, data_dir
         self.claude, self.send, self.clock, self.sleep = claude, send, clock, sleep
@@ -69,10 +70,13 @@ class Responder:
         self.replay_mode = replay_mode
         if replay_mode:
             self.actions_store = None
+        # 종료 보고에 넣을 승인 조치를 찾는 감사 로그(읽기만). None 이면 조치 없이 쓴다
+        self.audit_dir = audit_dir
 
     def handle(self, alerts: list[poll.Alert]) -> None:
         now = self.clock()
         self.state.prune(now)
+        self._close({alert.key for alert in alerts}, now)
         new = [alert for alert in alerts if not self.state.is_seen(alert.key)]
         if not new:
             return
@@ -91,6 +95,27 @@ class Responder:
                 self._investigate(item.alerts, seen_at=now)
             else:
                 self._notice(item.kind, item.alerts)
+
+    def _close(self, firing: set[str], now: datetime) -> None:
+        """조사했던 알람이 모두 풀렸으면 종료 보고를 한 번 올린다. 보내지 못하면 다음 폴링에 다시 한다."""
+        if not self.state.open:
+            return
+        env = "replay" if self.replay_mode else "real"
+        for item in list(self.state.open):
+            if not closing.due(item, firing, now):
+                continue
+            start = datetime.fromisoformat(item["starts_at"])
+            done = closing.executions(self.audit_dir, env, start, now)
+            message = closing.report(item, done, self.cfg.runbook_base)
+            if not self.send(message):
+                continue
+            self.state.open.remove(item)
+            log.info("closing report: alerts=%s actions=%d", ",".join(item["alerts"]), len(done))
+            if self.record:
+                append_run(self.data_dir, {"alerts": item["alerts"], "starts_at": item["starts_at"], "gone_at": _kst(datetime.fromisoformat(item["gone_since"])),
+                                           "posted_at": _kst(self.clock()), "actions": len(done), "target": env, "message": message},
+                           self.clock(), kind="closed")
+        self.state.save()  # 올린 것을 바로 지워 둔다. 응답기를 다시 켜도 두 번 올리지 않는다
 
     def _notice(self, kind: str, alerts: tuple[poll.Alert, ...], reason: str = "") -> bool:
         names = ",".join(alert.name for alert in alerts)
@@ -202,6 +227,8 @@ class Responder:
         record["first_report_seconds"] = round((posted_at - starts_at).total_seconds(), 1) if posted else None
         record["message"] = message  # 보고 본문. 저장소 밖 기록에만 남긴다(절대 규칙 3)
         self._write(record)
+        self.state.open.append(closing.opened(alerts, record))
+        self.state.save()
 
     def _write(self, record: dict[str, Any]) -> None:
         if self.record:
@@ -337,7 +364,7 @@ def main(argv: list[str] | None = None, *, fetch: Callable[..., list[poll.Alert]
     state = State(data_dir / "state.json")
     responder = Responder(
         cfg, state, data_dir, claude=claude, send=sender, version=version,
-        actions_store=None if is_replay else Store(actions_data_dir()), replay_mode=is_replay,
+        actions_store=None if is_replay else Store(actions_data_dir()), replay_mode=is_replay, audit_dir=actions_data_dir(),
     )
     log.info("responder started: target=%s model=%s claude=%s poll=%ss alerts=%d",
              args.target, cfg.model, version, cfg.poll_seconds, len(cfg.alerts))
