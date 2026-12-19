@@ -64,7 +64,7 @@ API 화면은 `http://127.0.0.1:8082/swagger-ui.html`([docs/risk-api.md](docs/ri
 | `risk` | 가상 포지션의 증거금·마진콜 계산, 베이시스, 거래일별 미결제약정 API. 사용법은 [docs/risk-api.md](docs/risk-api.md), 계산 사례는 [docs/margin-cases.md](docs/margin-cases.md) |
 | `replayer` | 저장된 체결 파일을 배속으로 다시 내보낸다. 연습 구역 시험용([replayer/README.md](replayer/README.md)) |
 | `ops-agent` | Claude 가 지표·로그·파드 상태를 읽고 알람을 조사하는 도구. 조치는 사람이 승인한 것만 따로 실행한다([ops-agent/README.md](ops-agent/README.md)) |
-| `chaos` | 연습 구역에만 일부러 장애를 넣는 스크립트([chaos/README.md](chaos/README.md)) |
+| `chaos` | 연습 구역에만 일부러 장애를 넣는 스크립트([chaos/README.md](chaos/README.md))와 AI 보고 평가([chaos/eval](chaos/eval/README.md)) |
 
 ## 운영 (v1, 2026-12)
 
