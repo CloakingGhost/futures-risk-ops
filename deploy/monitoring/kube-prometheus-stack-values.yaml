@@ -112,6 +112,11 @@ alertmanager:
         - receiver: slack
           matchers:
             - alertname =~ "CollectorNoTradeInSession|CollectorIngestLatencyP95High|CollectorReconnectsFrequent|CollectorMissingVolume|NodeDiskUsageHigh|DbConnectionsHigh|PodRestartingRepeatedly|CollectorDailyCloseStale"
+          routes:
+            # 수집 멈춤은 모아 보내려고 기다리지 않는다(2026-12-19 사용자 결정). 받는 곳은 위와 같다
+            - matchers:
+                - alertname = "CollectorNoTradeInSession"
+              group_wait: 0s
     receivers:
       - name: "null"
       - name: slack

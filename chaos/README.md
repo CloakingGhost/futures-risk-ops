@@ -41,7 +41,7 @@
 
 | | 스크립트 | 주입 | 기대 알람 | 되돌리기 |
 |---|---|---|---|---|
-| D1 | `collector-stop.sh` | collector 레플리카를 0 으로(점검하고 되살리기를 잊은 사고) | ①(떠 있지 않다, 약 5분) | 사람이 승인한 되살림 조치(`propose start collector --replay`), 또는 `--revert` |
+| D1 | `collector-stop.sh` | collector 레플리카를 0 으로(점검하고 되살리기를 잊은 사고) | ①(꺼져 있다, 최대 1분쯤) | 사람이 승인한 되살림 조치(`propose start collector --replay`), 또는 `--revert` |
 
 평가 10종에는 들어 있지 않다.
 

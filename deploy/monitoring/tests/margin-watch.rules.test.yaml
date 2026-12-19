@@ -155,15 +155,40 @@ tests:
     alert_rule_test:
       - {eval_time: 25020s, alertname: CollectorNoTradeInSession, exp_alerts: []}
 
-  - name: "1-l collector 가 0대로 5분쯤 있으면 장 시간과 상관없이 울린다(앱 지표가 없어도)"
+  - name: "1-n collector 를 0대로 내리면 기다리지 않고 울리고, 되살리면 바로 풀린다(2026-12-19)"
+    interval: 30s
+    input_series:
+      - series: 'kube_deployment_spec_replicas{namespace="margin-watch",deployment="collector",job="kube-state-metrics",instance="10.42.0.99:8080"}'
+        values: '1+0x19 0+0x19 1+0x40'   # 600~1170초 0대
+      - series: 'kube_deployment_status_replicas_available{namespace="margin-watch",deployment="collector",job="kube-state-metrics",instance="10.42.0.99:8080"}'
+        values: '1+0x19 0+0x20 1+0x39'   # 되살린 뒤 30초 늦게 뜬다
+    alert_rule_test:
+      - {eval_time: 570s, alertname: CollectorNoTradeInSession, exp_alerts: []}
+      - eval_time: 600s   # 지표에 0 이 나타난 바로 그때
+        alertname: CollectorNoTradeInSession
+        exp_alerts: &stopped
+          - exp_labels:
+              severity: critical
+              reason: stopped
+              namespace: margin-watch
+              deployment: collector
+            exp_annotations:
+              summary: "collector 가 꺼져 있다(0대)"
+              description: "collector 가 0대로 내려가 시세를 받지 못한다(장 시간과 상관없이 알린다). 일부러 끈 것이 아니면 되살린다."
+      - {eval_time: 1170s, alertname: CollectorNoTradeInSession, exp_alerts: *stopped}   # 아래 규칙과 겹쳐 두 번 울리지 않는다
+      - {eval_time: 1200s, alertname: CollectorNoTradeInSession, exp_alerts: []}
+
+  - name: "1-l 켜져 있어야 하는데 파드가 2분 동안 없으면 장 시간과 상관없이 울린다(앱 지표가 없어도)"
     interval: 30s
     input_series:
       - series: 'kube_deployment_status_replicas_available{namespace="margin-watch",deployment="collector",job="kube-state-metrics",instance="10.42.0.99:8080"}'
-        values: '1+0x19 0+0x100'   # 600초부터 0대
+        values: '1+0x19 0+0x100'   # 600초부터 준비된 파드 없음
+      - series: 'kube_deployment_spec_replicas{namespace="margin-watch",deployment="collector",job="kube-state-metrics",instance="10.42.0.99:8080"}'
+        values: '1+0x119'
     alert_rule_test:
       - {eval_time: 570s, alertname: CollectorNoTradeInSession, exp_alerts: []}
-      - {eval_time: 840s, alertname: CollectorNoTradeInSession, exp_alerts: []}   # 0대 4분: 아직
-      - eval_time: 990s
+      - {eval_time: 690s, alertname: CollectorNoTradeInSession, exp_alerts: []}   # 1분 30초: 아직
+      - eval_time: 720s
         alertname: CollectorNoTradeInSession
         exp_alerts:
           - exp_labels:
@@ -172,15 +197,18 @@ tests:
               deployment: collector
             exp_annotations:
               summary: "collector 가 떠 있지 않다"
-              description: "collector 에 준비된 파드가 약 5분 동안 하나도 없다(장 시간과 상관없다). 일부러 끈 것이 아니면 되살린다."
+              description: "collector 에 준비된 파드가 2분 넘게 하나도 없다(장 시간과 상관없다). 켜져 있어야 하는데 뜨지 못하고 있다."
 
-  - name: "1-m 다시 뜨는 잠깐(3분)의 0대와 1대로 도는 것은 울리지 않는다"
+  - name: "1-m 배포·재시작으로 잠깐(1분 30초) 비는 것과 1대로 도는 것은 울리지 않는다"
     interval: 30s
     input_series:
       - series: 'kube_deployment_status_replicas_available{namespace="margin-watch",deployment="collector",job="kube-state-metrics",instance="10.42.0.99:8080"}'
-        values: '1+0x19 0+0x5 1+0x100'   # 600~750초만 0대
+        values: '1+0x19 0+0x3 1+0x100'   # 600~690초만 비어 있다
+      - series: 'kube_deployment_spec_replicas{namespace="margin-watch",deployment="collector",job="kube-state-metrics",instance="10.42.0.99:8080"}'
+        values: '1+0x119'
     alert_rule_test:
-      - {eval_time: 750s, alertname: CollectorNoTradeInSession, exp_alerts: []}
+      - {eval_time: 690s, alertname: CollectorNoTradeInSession, exp_alerts: []}
+      - {eval_time: 720s, alertname: CollectorNoTradeInSession, exp_alerts: []}
       - {eval_time: 900s, alertname: CollectorNoTradeInSession, exp_alerts: []}
       - {eval_time: 2400s, alertname: CollectorNoTradeInSession, exp_alerts: []}
 
