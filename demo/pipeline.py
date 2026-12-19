@@ -190,9 +190,9 @@ def steps(run: Run | None, now: datetime) -> list[dict[str, Any]]:
         recover.seconds = _since(run.resolved, run.revert_start or run.recover_from)
     elif run.reverting or run.reverted:
         recover.state, recover.seconds = "active", _since(now, run.revert_start)
-        recover.text = "되돌리는 중" if run.reverting else "새 체결 기다리는 중"
+        recover.text = "설정을 복구하는 중" if run.reverting else "새 체결 기다리는 중"
     elif run.needs_revert and run.record:
-        recover.state, recover.text = "turn", "위의 '장애 되돌리기'를 누른다"
+        recover.state, recover.text = "turn", "위의 '설정 복구하기'를 누른다"
     elif not run.needs_revert:
         recover.text = "저절로 회복되는 장애"
     # 6 점수

@@ -202,7 +202,7 @@ def test_one_fault_at_a_time_and_alert_must_clear():
     clock, _, engine = make()
     engine.poll()
     engine.inject("I1")
-    with pytest.raises(Refused, match="되돌려야"):
+    with pytest.raises(Refused, match="복구해야"):
         engine.inject("F5")
     advance(clock, engine, 12)
     engine.revert()
@@ -372,7 +372,7 @@ def test_http_guards(http_server):
     assert call(server, "POST", "/inject/F4", **token)[0] == 404
     assert call(server, "POST", "/inject/I1", **token)[0] == 202
     status, body, _ = call(server, "POST", "/inject/I1", **token)
-    assert status == 409 and "되돌려야" in json.loads(body)["error"]
+    assert status == 409 and "복구해야" in json.loads(body)["error"]
 
 
 def test_page_never_builds_html_from_data():

@@ -131,7 +131,7 @@ class Engine:
         if run and not run.error and run.inject_end is None:
             return "장애를 넣는 중"
         if run and not run.error and run.needs_revert and not run.reverted:
-            return "앞 장애를 먼저 되돌려야 한다"
+            return "앞 장애를 먼저 복구해야 한다(설정 복구하기)"
         if self.firing:
             return "앞 알람이 아직 울린다(재시작·재접속 알람은 최대 30분)"
         if self.cap:
@@ -171,11 +171,11 @@ class Engine:
         with self.lock:
             run = self.run
             if run is None or not SCENARIOS[run.scenario].get("revert"):
-                raise Refused("되돌릴 장애가 없다")
+                raise Refused("복구할 장애가 없다")
             if run.inject_end is None and not run.error:
-                raise Refused("장애를 넣는 중이라 끝난 뒤에 되돌린다")
+                raise Refused("장애를 넣는 중이라 끝난 뒤에 복구한다")
             if run.reverting or run.reverted:
-                raise Refused("이미 되돌렸다")
+                raise Refused("이미 복구했다")
             run.reverting, run.revert_error, run.revert_start = True, "", self.clock()
 
         def job() -> None:
@@ -185,7 +185,7 @@ class Engine:
                 if code == 0:
                     run.reverted = self.clock()
                 else:
-                    run.revert_error = f"되돌리기 실패(종료 코드 {code}): {redact(out)[-200:]}"
+                    run.revert_error = f"복구 실패(종료 코드 {code}): {redact(out)[-200:]}"
 
         self.spawn(job)
 
