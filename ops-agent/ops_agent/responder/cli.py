@@ -83,6 +83,10 @@ class Responder:
         # 조사 전에 먼저 '봤다'고 적는다: 조사 중에 응답기가 죽어도 같은 발생을 다시 조사하지 않는다
         self.state.mark_seen([alert.key for alert in new], now)
         self.state.save()
+        if self.replay_mode:
+            # 실 알람은 Alertmanager 가 바로 Slack 에 올리지만 연습 알람은 그 길을 막아 두었다. 그래서 조사 전에 여기서 올린다
+            for alert in new:
+                self.send(replay.alert_text(alert))
         plans = batch.plan(
             new,
             now,

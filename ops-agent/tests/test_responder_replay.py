@@ -75,10 +75,11 @@ def test_replay_fixture_run_goes_to_files_with_its_own_dir_and_target(tmp_path, 
     args = ["--target", "replay", "--fixture", str(replay_fixture(tmp_path)), "--data-dir", str(data), "--claude", FAKE]
     assert cli.main(args) == 0
     out = capsys.readouterr().out
-    assert out.startswith("[연습용] [AI 분석] CollectorNoTradeInSession")
+    assert out.startswith("[연습용] [critical] CollectorNoTradeInSession")  # 알람이 먼저, AI 보고가 다음
+    assert out.index("[연습용] [AI 분석] CollectorNoTradeInSession") > 0
     assert posted == []  # 웹훅이 없으면 파일로만
     reports = list((data / "reports").glob("*.md"))
-    assert len(reports) == 1 and "[연습용]" in reports[0].read_text(encoding="utf-8")
+    assert len(reports) == 2 and all(r.read_text(encoding="utf-8").startswith("[연습용]") for r in reports)
     run = [json.loads(line) for f in data.glob("runs-*.jsonl") for line in f.read_text(encoding="utf-8").splitlines()]
     assert run and run[0]["target"] == "replay" and run[0]["alerts"] == ["CollectorNoTradeInSession"]
     seen = json.loads(dump.read_text(encoding="utf-8"))
@@ -96,7 +97,7 @@ def test_replay_posts_to_the_same_channel_marked_as_drill(tmp_path, monkeypatch,
     args = ["--target", "replay", "--fixture", str(replay_fixture(tmp_path)), "--data-dir", str(tmp_path / "d"),
             "--claude", FAKE]
     assert cli.main(args) == 0
-    assert [url for url, _ in posted] == ["https://hooks.slack.com/services/FAKEREAL/FAKE/FAKE"]
+    assert [url for url, _ in posted] == ["https://hooks.slack.com/services/FAKEREAL/FAKE/FAKE"] * 2
     assert all(text.startswith("[연습용] ") for _, text in posted)
 
 
@@ -140,10 +141,13 @@ def test_replay_proposal_stays_in_the_report_and_never_reaches_the_executor(tmp_
         clock=lambda: START + timedelta(seconds=40), sleep=lambda s: None, investigator=investigator,
         actions_store=store, replay_mode=True,
     )
-    responder.handle([poll.Alert("CollectorNoTradeInSession", "fpFAKE", START, labels={"env": "replay"})])
-    assert len(sent) == 1
-    assert "재시작" in sent[0] or "collector" in sent[0]
-    assert "실행기에 넘기지 않는다" in sent[0] and "#approvals" not in sent[0]
+    item = poll.Alert("CollectorNoTradeInSession", "fpFAKE", START, "critical", {"env": "replay"}, "[리플레이] 꺼짐 <합성>", "설명")
+    responder.handle([item])
+    responder.handle([item])  # 계속 울려도 알람 글은 한 번
+    raw, report = sent
+    assert raw == "[critical] CollectorNoTradeInSession\n*꺼짐 &lt;합성&gt;*\n설명"
+    assert "재시작" in report or "collector" in report
+    assert "실행기에 넘기지 않는다" in report and "#approvals" not in report
     assert not any((tmp_path / "actions").rglob("*.json"))  # 받은편지함에 아무것도 없다
 
 

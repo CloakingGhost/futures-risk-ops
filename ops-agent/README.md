@@ -253,8 +253,9 @@ uv run --frozen python -m ops_agent.responder --target replay --once --dry-run  
 | 알람 | `Replay` + 8개 이름이고 라벨 `env=replay` 인 것만. 조사·보고에는 접두어를 뗀 이름(런북 그대로) |
 | MCP | `claude`·MCP 서버에 `MW_TARGET_NAMESPACE=margin-watch-replay` 를 넘긴다. 세 서버가 시작할 때 한 번 읽어 그 네임스페이스만 본다(모델이 못 바꿈) |
 | 보고 | `%LOCALAPPDATA%\margin-watch\replay\responder\reports\*.md`. 실 응답기와 같은 `SLACK_AI_WEBHOOK` 으로 `#alerts` 에도 올리고, 글 맨 앞에 `[연습용]` 을 붙여 구별한다(2026-12-19). 값이 없으면 파일로만 |
+| 알람 글 | Alertmanager 는 `Replay*` 를 Slack 에 보내지 않는다. 그래서 응답기가 알람을 본 순간(15초 간격 확인) 조사 전에 `[연습용]` 알람 글을 먼저 올린다 |
 | 상태·상한 | 같은 폴더의 `state.json`(시간당 4·하루 10 따로) |
-| 제안 조치 | 보고에만 적는다. 실행기 받은편지함에 넣지 않는다. 연습 구역에서 실행해 보려면 사람이 `propose … --replay` 나 데모 화면([../demo/README.md](../demo/README.md))으로 올린다 |
+| 제안 조치 | 보고에만 적는다. 실행기 받은편지함에 넣지 않는다. 연습 구역에서 실행해 보려면 사람이 `propose … --replay` 로 올리거나, 데모 화면([../demo/README.md](../demo/README.md))을 켠다(화면이 저절로 올리고 승인은 사람이 한다) |
 
 ## 한계
 

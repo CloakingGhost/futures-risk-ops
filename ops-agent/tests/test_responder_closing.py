@@ -51,7 +51,7 @@ def test_closing_report_comes_once_after_the_alert_is_gone(tmp_path):
     clock = Clock(START + timedelta(seconds=40))
     responder, sent = make(tmp_path, clock)
     responder.handle([alert()])
-    assert len(sent) == 1 and not closings(sent)
+    assert len(sent) == 2 and not closings(sent)  # 알람 글, AI 보고
     clock.advance(200)
     responder.handle([alert()])          # 아직 울린다
     clock.advance(15)

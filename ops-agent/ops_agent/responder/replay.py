@@ -5,6 +5,7 @@
 - 상태·상한·기록은 따로(%LOCALAPPDATA%\\margin-watch\\replay\\responder). 실 응답기의 상한을 쓰지 않는다.
 - 보고: reports/ 에 파일로 남기고, SLACK_AI_WEBHOOK 이 있으면 실 보고와 같은 채널(#alerts)에도 올린다.
   실 보고와 구별하도록 모든 글 맨 앞에 `[연습용]` 을 붙인다(채널을 나누지 않는다, 2026-12-19 사용자 결정).
+- 알람 자체: Alertmanager 는 Replay* 를 Slack 에 보내지 않으므로, 알람을 본 순간 조사 전에 한 번 올린다(2026-12-19).
 - 제안 조치: 보고에만 적고 실행기 받은편지함에 넣지 않는다(리플레이는 실행기와 무관하다).
 """
 
@@ -88,6 +89,12 @@ def make_sender(webhook: str | None, reports: Path, *, echo: bool = True,
     return send
 
 
+def alert_text(alert: poll.Alert) -> str:
+    """실 알람이 #alerts 에 오는 모양(kube-prometheus-stack-values.yaml 의 title·text)과 같게."""
+    summary = slack.escape(alert.summary.removeprefix("[리플레이] "))
+    return f"[{alert.severity or 'alert'}] {alert.name}\n*{summary}*\n{slack.escape(alert.description)}"
+
+
 def proposal_line(proposal: propose.Proposal) -> str:
     """제안은 보고에만 적는다. 실행기에 넘기지 않는다는 것을 같이 쓴다."""
     if proposal.none:
@@ -97,4 +104,4 @@ def proposal_line(proposal: propose.Proposal) -> str:
         return f"*제안 조치* 버림: {label}({propose.REASON_KO.get(proposal.dropped, proposal.dropped)})"
     why = f" — {slack.escape(proposal.why)}" if proposal.why else ""
     return (f"*제안 조치* {label} (근거: 후보 {proposal.shown_number}){why}\n"
-            "_리플레이 연습: 보고에만 적고 실행기에 넘기지 않는다(승인 요청 없음)._")
+            "_연습: 응답기는 이 제안을 실행기에 넘기지 않는다. 데모 화면이 켜져 있으면 화면이 승인 요청을 올린다._")
