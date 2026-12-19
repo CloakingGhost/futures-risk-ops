@@ -2,8 +2,9 @@
 
   run [--once] [--no-slack]          실행기: 받은편지함·만료 청소를 돌린다(감사 로그를 쓰는 유일한 프로세스)
   list                               요청과 상태(감사 로그 기준), 긴급 중단 여부
-  propose ACTION TARGET --reason R [--drill]
-                                     사람이 요청을 만든다(그래도 승인이 필요하다). --drill 이면 서버 dry-run
+  propose ACTION TARGET --reason R [--drill] [--replay]
+                                     사람이 요청을 만든다(그래도 승인이 필요하다). --drill 이면 서버 dry-run.
+                                     --replay 면 연습 구역(margin-watch-replay)에서만 실행한다
   approve ID / reject ID             PC 에서 승인·거부(Slack 이 안 될 때). 실행기가 처리한다
   stop [--reason R]                  긴급 중단. 바로 켜지고(파일), 실행기가 대기 요청을 취소한다
   resume --confirm                   긴급 중단 해제(PC 에서만)
@@ -61,6 +62,7 @@ def _parser() -> argparse.ArgumentParser:
     propose.add_argument("target", choices=sorted({target for _, target in ACTIONS}))
     propose.add_argument("--reason", required=True)
     propose.add_argument("--drill", action="store_true")
+    propose.add_argument("--replay", action="store_true", help="run only in the drill environment margin-watch-replay")
     for name in ("approve", "reject"):
         sub.add_parser(name).add_argument("request_id")
     sub.add_parser("stop").add_argument("--reason", default="manual stop")
@@ -148,7 +150,7 @@ def _list(store: Store) -> int:
         if stored is None:
             continue
         request = stored[0]
-        drill = " [drill]" if request.drill else ""
+        drill = (" [replay]" if request.env == "replay" else "") + (" [drill]" if request.drill else "")
         print(f"{request.id} {request.action} {request.target}{drill} state={state_of(lines, request.id)} "
               f"expires={request.expires_at} origin={request.origin}")
     return 0
@@ -266,8 +268,8 @@ def main(argv: list[str] | None = None, *, clock: Callable[[], datetime] = utc_n
         return 0
     if command == "propose":
         proposal = {"action": args.action, "target": args.target, "why": args.reason, "drill": args.drill, "alerts": []}
-        store.put("proposal", {"origin": f"cli:{cli_user()}", "proposal": proposal}, clock())
-        print(f"proposal queued: {args.action} {args.target}{' (drill)' if args.drill else ''}")
+        store.put("replay_proposal" if args.replay else "proposal", {"origin": f"cli:{cli_user()}", "proposal": proposal}, clock())
+        print(f"proposal queued: {args.action} {args.target}{' (replay)' if args.replay else ''}{' (drill)' if args.drill else ''}")
         return 0
 
     cfg = config_mod.load(args.config)

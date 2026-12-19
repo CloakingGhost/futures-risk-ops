@@ -101,6 +101,8 @@ jobs:
         run: bash chaos/test-chaos.sh
       - name: chaos/eval/test-eval.sh (U7 evaluation harness, synthetic values)
         run: bash chaos/eval/test-eval.sh
+      - name: demo/test-demo.sh (demo screen, synthetic values, no cluster)
+        run: bash demo/test-demo.sh
 
   scripts:
     runs-on: ubuntu-24.04

@@ -11,7 +11,7 @@ OPEN=2026-12-15T10:00:00     # 화요일 주간장
 CLOSED=2026-12-15T16:30:00   # 화요일 주간장 마감 뒤, 야간장 전
 INJECT=("pod-kill.sh --times 2 --gap 1" "db-exhaust.sh --minutes 2" "net-latency.sh --ms 800" "disk-fill.sh --gb 2" \
         "ws-kill.sh --times 2 --gap 1 --down 1" "replay-burst.sh --speed 10" \
-        "feed-pause.sh" "ws-down.sh" "config-break.sh")
+        "feed-pause.sh" "ws-down.sh" "config-break.sh" "collector-stop.sh")
 writes() { grep -E ' (apply|exec|delete|create|patch|scale|set|annotate|label|rollout) ' "$FAKE_LOG" || true; }
 
 echo "== session_open.py follows the real calendar"
@@ -114,6 +114,13 @@ grep -qi 'chaos-' "$tmp/db" && fail "db-exhaust pod names must not say chaos"
 grep -q 'delete pod -l margin-watch/chaos=db-exhaust' "$FAKE_LOG" || fail "db-exhaust revert by label"
 : > "$FAKE_LOG"; bash chaos/disk-fill.sh --revert >/dev/null 2>&1
 grep -q 'delete pod -l margin-watch/chaos=disk-fill' "$FAKE_LOG" || fail "disk-fill revert by label"
+rm -f "$CHAOS_STATE_DIR/chaos-log.tsv"
+
+echo "== collector-stop (demo)"
+: > "$FAKE_LOG"; CHAOS_NOW=$CLOSED bash chaos/collector-stop.sh >/dev/null 2>&1
+grep -q -- "-n margin-watch-replay scale deployment/collector --replicas=0" "$FAKE_LOG" || fail "collector-stop must scale the drill collector to 0"
+: > "$FAKE_LOG"; CHAOS_NOW=$OPEN bash chaos/collector-stop.sh --revert >/dev/null 2>&1
+grep -q -- "-n margin-watch-replay scale deployment/collector --replicas=1" "$FAKE_LOG" || fail "collector-stop revert"
 rm -f "$CHAOS_STATE_DIR/chaos-log.tsv"
 
 echo "== scripts call kubectl only through deploy/replay/lib.sh"

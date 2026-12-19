@@ -81,6 +81,7 @@ class World:
         self.store = Store(tmp / "actions")
         self.audit = AuditLog(self.store.audit_dir, self.clock)
         self.facts_value = facts
+        self.facts_envs: list[str] = []
         self.write = Kubectl()
         self.read = Kubectl(out=deployment())
         self.posted: list[str] = []
@@ -95,7 +96,8 @@ class World:
             slack=SLACK, cli_user=CLI_USER,
         )
 
-    def facts(self, now: datetime) -> Facts:
+    def facts(self, now: datetime, env: str = "real") -> Facts:
+        self.facts_envs.append(env)
         return self.facts_value if self.facts_value is not None else closed_market(now)
 
     # Notifier
@@ -111,9 +113,9 @@ class World:
 
     # 도우미
     def propose(self, action: str = "restart", target: str = "risk", *, drill: bool = False, origin: str = "cli:x",
-                alerts: list[str] | None = None):  # noqa: ANN201
+                alerts: list[str] | None = None, env: str = "real"):  # noqa: ANN201
         proposal = {"action": action, "target": target, "why": "합성 이유", "drill": drill, "alerts": alerts or []}
-        return self.daemon.propose(proposal, origin)
+        return self.daemon.propose(proposal, origin, env)
 
     def slack_click(self, request_id: str, **changes: str) -> Approver:
         stored = self.store.load(request_id)

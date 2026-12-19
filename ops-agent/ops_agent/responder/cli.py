@@ -10,7 +10,7 @@
   --data-dir DIR       기록·상태 폴더(기본 %LOCALAPPDATA%\\margin-watch\\responder)
   --log-file FILE      로그를 stderr 대신 이 파일에 덧붙인다(예약 작업 래퍼 run-responder.ps1 이 쓴다)
   --target replay      리플레이 연습(U6): Replay* 알람만, MCP 는 margin-watch-replay 만 읽음, 상태·상한·기록 따로,
-                       보고는 파일(+ SLACK_REPLAY_WEBHOOK 이 있으면 #replay), 제안 조치는 실행기에 넘기지 않음(responder/replay.py)
+                       보고는 파일(+ SLACK_AI_WEBHOOK 이 있으면 [연습용] 을 붙여 #alerts), 제안 조치는 실행기에 넘기지 않음(responder/replay.py)
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ from ops_agent.common import KST
 from ops_agent.redact import redact
 from ops_agent.actions.store import Store
 from ops_agent.actions.store import default_data_dir as actions_data_dir
-from ops_agent.responder import batch, config, investigate, poll, prompt, propose, replay, schema, slack, verify
+from ops_agent.responder import batch, closing, config, investigate, poll, prompt, propose, replay, schema, slack, verify
 from ops_agent.responder.state import State, append_run, default_data_dir
 
 log = logging.getLogger("ops_agent.responder")
@@ -41,6 +41,8 @@ POLL_BACKOFF_MAX = 300
 
 def utc_now() -> datetime:
     return datetime.now(timezone.utc)
+
+SENT_AT_ONCE = frozenset({"CollectorNoTradeInSession"})  # kube-prometheus-stack-values.yaml 의 group_wait: 0s
 
 
 class Responder:
@@ -59,6 +61,7 @@ class Responder:
         record: bool = True,
         actions_store: Store | None = None,
         replay_mode: bool = False,
+        audit_dir: Path | None = None,
     ) -> None:
         self.cfg, self.state, self.data_dir = cfg, state, data_dir
         self.claude, self.send, self.clock, self.sleep = claude, send, clock, sleep
@@ -69,16 +72,23 @@ class Responder:
         self.replay_mode = replay_mode
         if replay_mode:
             self.actions_store = None
+        # 종료 보고에 넣을 승인 조치를 찾는 감사 로그(읽기만). None 이면 조치 없이 쓴다
+        self.audit_dir = audit_dir
 
     def handle(self, alerts: list[poll.Alert]) -> None:
         now = self.clock()
         self.state.prune(now)
+        self._close({alert.key for alert in alerts}, now)
         new = [alert for alert in alerts if not self.state.is_seen(alert.key)]
         if not new:
             return
         # 조사 전에 먼저 '봤다'고 적는다: 조사 중에 응답기가 죽어도 같은 발생을 다시 조사하지 않는다
         self.state.mark_seen([alert.key for alert in new], now)
         self.state.save()
+        if self.replay_mode:
+            # 실 알람은 Alertmanager 가 바로 Slack 에 올리지만 연습 알람은 그 길을 막아 두었다. 그래서 조사 전에 여기서 올린다
+            for alert in new:
+                self.send(replay.alert_text(alert))
         plans = batch.plan(
             new,
             now,
@@ -92,6 +102,27 @@ class Responder:
             else:
                 self._notice(item.kind, item.alerts)
 
+    def _close(self, firing: set[str], now: datetime) -> None:
+        """조사했던 알람이 모두 풀렸으면 종료 보고를 한 번 올린다. 보내지 못하면 다음 폴링에 다시 한다."""
+        if not self.state.open:
+            return
+        env = "replay" if self.replay_mode else "real"
+        for item in list(self.state.open):
+            if not closing.due(item, firing, now):
+                continue
+            start = datetime.fromisoformat(item["starts_at"])
+            done = closing.executions(self.audit_dir, env, start, now)
+            message = closing.report(item, done, self.cfg.runbook_base)
+            if not self.send(message):
+                continue
+            self.state.open.remove(item)
+            log.info("closing report: alerts=%s actions=%d", ",".join(item["alerts"]), len(done))
+            if self.record:
+                append_run(self.data_dir, {"alerts": item["alerts"], "starts_at": item["starts_at"], "gone_at": _kst(datetime.fromisoformat(item["gone_since"])),
+                                           "posted_at": _kst(self.clock()), "actions": len(done), "target": env, "message": message},
+                           self.clock(), kind="closed")
+        self.state.save()  # 올린 것을 바로 지워 둔다. 응답기를 다시 켜도 두 번 올리지 않는다
+
     def _notice(self, kind: str, alerts: tuple[poll.Alert, ...], reason: str = "") -> bool:
         names = ",".join(alert.name for alert in alerts)
         if kind in THROTTLED:
@@ -103,7 +134,12 @@ class Responder:
         return self.send(slack.format_notice(alerts, kind, self.cfg.runbook_base, reason))
 
     def _wait_for_original_alert(self, alerts: tuple[poll.Alert, ...]) -> None:
-        """Alertmanager 의 원래 알람(group_wait 30초)이 먼저 가도록 시작 뒤 min_post_delay_seconds 까지 기다린다."""
+        """Alertmanager 의 원래 알람(group_wait 30초)이 먼저 가도록 시작 뒤 min_post_delay_seconds 까지 기다린다.
+
+        ① 은 모으지 않고 바로 보내므로(group_wait 0초) 기다리지 않는다.
+        """
+        if all(alert.name in SENT_AT_ONCE for alert in alerts):
+            return
         due = min(alert.starts_at for alert in alerts) + timedelta(seconds=self.cfg.min_post_delay_seconds)
         wait = (due - self.clock()).total_seconds()
         if wait > 0:
@@ -202,6 +238,8 @@ class Responder:
         record["first_report_seconds"] = round((posted_at - starts_at).total_seconds(), 1) if posted else None
         record["message"] = message  # 보고 본문. 저장소 밖 기록에만 남긴다(절대 규칙 3)
         self._write(record)
+        self.state.open.append(closing.opened(alerts, record))
+        self.state.save()
 
     def _write(self, record: dict[str, Any]) -> None:
         if self.record:
@@ -281,7 +319,7 @@ def main(argv: list[str] | None = None, *, fetch: Callable[..., list[poll.Alert]
     is_replay = args.target == "replay"
     webhook = None
     if is_replay:
-        # 실 웹훅(SLACK_AI_WEBHOOK)은 읽지 않는다. #replay 웹훅은 있으면 쓰고 없으면 파일로만
+        # 실 보고와 같은 웹훅. 있으면 [연습용] 을 붙여 올리고 없으면 파일로만
         try:
             webhook = None if args.dry_run else replay.read_webhook()
         except slack.SlackError as error:
@@ -337,7 +375,7 @@ def main(argv: list[str] | None = None, *, fetch: Callable[..., list[poll.Alert]
     state = State(data_dir / "state.json")
     responder = Responder(
         cfg, state, data_dir, claude=claude, send=sender, version=version,
-        actions_store=None if is_replay else Store(actions_data_dir()), replay_mode=is_replay,
+        actions_store=None if is_replay else Store(actions_data_dir()), replay_mode=is_replay, audit_dir=actions_data_dir(),
     )
     log.info("responder started: target=%s model=%s claude=%s poll=%ss alerts=%d",
              args.target, cfg.model, version, cfg.poll_seconds, len(cfg.alerts))

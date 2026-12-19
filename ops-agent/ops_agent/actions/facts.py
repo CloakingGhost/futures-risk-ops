@@ -2,7 +2,7 @@
 
 읽지 못한 값은 None 이다. 가드는 None 을 '모름'으로 보고 collector 조치를 거절한다(닫힌 쪽으로 실패).
 PromQL 은 여기의 고정 문자열이고, kube.py 의 허용 경로(Prometheus query_range, Alertmanager 알람 목록,
-margin-watch 의 get -o json)만 쓴다.
+요청한 구역의 get -o json)만 쓴다. 지표·파드·알람은 요청의 구역(실데이터 | 연습 구역) 것만 본다.
 """
 
 from __future__ import annotations
@@ -23,10 +23,12 @@ log = logging.getLogger("ops_agent.actions")
 WINDOW_SECONDS = 600  # 최근 10분을 본다
 STEP_SECONDS = 30
 
-Q_SESSION = "max(collector_market_session_open)"
-Q_AUCTION = "max(collector_closing_auction)"
-Q_SUBSCRIBED = 'max(collector_ws_state{state="SUBSCRIBED"})'
-Q_LAST_TRADE = "max(collector_last_trade_received_timestamp_seconds)"
+# 네임스페이스를 꼭 적는다: 연습 구역이 떠 있으면 같은 이름의 지표가 둘이 된다. 연습 구역은 이 글자만 바꿔 묻는다(rules.sh 와 같은 방식)
+_REAL = f'namespace="{kube.NAMESPACE}"'
+Q_SESSION = f"max(collector_market_session_open{{{_REAL}}})"
+Q_AUCTION = f"max(collector_closing_auction{{{_REAL}}})"
+Q_SUBSCRIBED = f'max(collector_ws_state{{{_REAL}, state="SUBSCRIBED"}})'
+Q_LAST_TRADE = f"max(collector_last_trade_received_timestamp_seconds{{{_REAL}}})"
 
 
 @dataclass(frozen=True)
@@ -112,25 +114,34 @@ def rollout_done(deployment: dict[str, Any]) -> bool:
     )
 
 
-def read_deployment(name: str, runner: kube.Runner | None = None) -> dict[str, Any]:
-    return _deployment(kube.run_kubectl(["get", "deployments", name, "-n", kube.NAMESPACE, "-o", "json"], runner=runner))
+def _get(what: list[str], env: str, runner: kube.Runner | None) -> str:
+    namespace = kube.OPERATOR_ENVS[env][0]
+    return kube.run_kubectl(["get", *what, "-n", namespace, "-o", "json"], runner=runner, namespace=namespace)
 
 
-def read_facts(now: datetime, runner: kube.Runner | None = None) -> Facts:
-    session = _guard("session", lambda: _last(_series(Q_SESSION, now, runner)))
-    auction = _guard("closing_auction", lambda: _last(_series(Q_AUCTION, now, runner)))
-    subscribed = _guard("subscribed", lambda: _not_subscribed(_series(Q_SUBSCRIBED, now, runner), now))
-    last_trade = _guard("last_trade", lambda: _last(_series(Q_LAST_TRADE, now, runner)))
-    collector = _guard("collector", lambda: read_deployment("collector", runner))
-    risk = _guard("risk", lambda: read_deployment("risk", runner))
+def read_deployment(name: str, runner: kube.Runner | None = None, *, env: str = "real") -> dict[str, Any]:
+    return _deployment(_get(["deployments", name], env, runner))
+
+
+def read_facts(now: datetime, env: str = "real", runner: kube.Runner | None = None) -> Facts:
+    def series(expr: str) -> list[tuple[int, float]]:
+        return _series(expr.replace(_REAL, f'namespace="{kube.OPERATOR_ENVS[env][0]}"'), now, runner)
+
+    restart_alert = "PodRestartingRepeatedly" if env == "real" else "ReplayPodRestartingRepeatedly"
+    session = _guard("session", lambda: _last(series(Q_SESSION)))
+    auction = _guard("closing_auction", lambda: _last(series(Q_AUCTION)))
+    subscribed = _guard("subscribed", lambda: _not_subscribed(series(Q_SUBSCRIBED), now))
+    last_trade = _guard("last_trade", lambda: _last(series(Q_LAST_TRADE)))
+    collector = _guard("collector", lambda: read_deployment("collector", runner, env=env))
+    risk = _guard("risk", lambda: read_deployment("risk", runner, env=env))
     started = _guard(
         "collector_pod",
-        lambda: _collector_pod_start(kube.run_kubectl(["get", "pods", "-n", kube.NAMESPACE, "-o", "json"], runner=runner)),
+        lambda: _collector_pod_start(_get(["pods"], env, runner)),
     )
     alerts = _guard(
         "alerts",
         lambda: poll.parse_alerts(kube.run_kubectl(["get", "--raw", kube.ALERTMANAGER_ALERTS], runner=runner),
-                                  ["PodRestartingRepeatedly"]),
+                                  [restart_alert]),
     )
     return Facts(
         read_at=now,

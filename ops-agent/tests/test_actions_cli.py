@@ -18,7 +18,7 @@ def env(tmp_path, monkeypatch):
     write, read = Kubectl(), Kubectl(out=deployment())
     clock = Clock()
     monkeypatch.setattr(cli, "cli_user", lambda: CLI_USER)
-    monkeypatch.setattr(cli, "read_facts", lambda now: closed_market(now))
+    monkeypatch.setattr(cli, "read_facts", lambda now, env: closed_market(now, collector_replicas=0 if env == "replay" else 1))
     monkeypatch.setattr(cli, "slack_runtime", lambda disabled, *rest: None)  # 이 파일은 CLI 승인만 본다
     original = cli.Executor
 

@@ -112,6 +112,16 @@ alertmanager:
         - receiver: slack
           matchers:
             - alertname =~ "CollectorNoTradeInSession|CollectorIngestLatencyP95High|CollectorReconnectsFrequent|CollectorMissingVolume|NodeDiskUsageHigh|DbConnectionsHigh|PodRestartingRepeatedly|CollectorDailyCloseStale"
+          routes:
+            # 수집 멈춤은 모아 보내려고 기다리지 않는다(2026-12-19 사용자 결정). 받는 곳은 위와 같다
+            - matchers:
+                - alertname = "CollectorNoTradeInSession"
+              group_wait: 0s
+        # 연습 구역의 같은 알람. Slack 에는 보내지 않지만(연습 응답기가 올린다) 응답기가 늦게 보지 않도록 여기서도 모으지 않는다
+        - receiver: "null"
+          matchers:
+            - alertname = "ReplayCollectorNoTradeInSession"
+          group_wait: 0s
     receivers:
       - name: "null"
       - name: slack
@@ -172,6 +182,10 @@ prometheusOperator:
       memory: 128Mi
 
 kube-state-metrics:
+  # 수집기가 꺼진 것을 빨리 알려고 10초마다 읽는다(기본 30초). 표본 2,154개라 전체 표본이 약 7% 는다(2026-12-19 측정 59,020개 기준 계산)
+  prometheus:
+    monitor:
+      interval: 10s
   resources:
     requests:
       cpu: 10m

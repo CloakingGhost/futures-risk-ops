@@ -83,6 +83,9 @@ RESULT_KO = {
 }
 
 
+REPLAY_NOTE = "연습 구역(margin-watch-replay, 합성 데이터)에만 실행된다. 실제 수집기는 바뀌지 않는다"
+
+
 class Daemon:
     def __init__(
         self,
@@ -93,7 +96,7 @@ class Daemon:
         notifier: Notifier,
         *,
         clock: Callable[[], datetime],
-        facts: Callable[[datetime], Facts],
+        facts: Callable[[datetime, str], Facts],  # (지금, 구역)
         slack: SlackIdentity | None = None,
         cli_user: str = "",
     ) -> None:
@@ -102,12 +105,13 @@ class Daemon:
         self.slack, self.cli_user = slack, cli_user
 
     # ---- 제안 → 요청 ----
-    def propose(self, proposal: dict[str, Any], origin: str) -> Request | None:
+    def propose(self, proposal: dict[str, Any], origin: str, env: str = "real") -> Request | None:
         now = self.clock()
         request_id = proposal.get("request_id")
         if request_id is not None and (not isinstance(request_id, str) or not REQUEST_ID.fullmatch(request_id)):
             request_id = None
-        summary = {"action": proposal.get("action"), "target": proposal.get("target"), "alerts": proposal.get("alerts")}
+        summary = {"action": proposal.get("action"), "target": proposal.get("target"), "alerts": proposal.get("alerts"),
+                   "env": env}
         self.audit.append("proposal_received", actor=origin, request_id=request_id, **summary)
         if self.store.kill_engaged():
             self.audit.append("proposal_dropped", actor="executor", request_id=request_id, reason="kill_switch")
@@ -117,7 +121,8 @@ class Daemon:
             return None
         try:
             request = build_request(
-                proposal, origin=origin, now=now, expiry_seconds=self.cfg.expiry_seconds, request_id=request_id
+                proposal, origin=origin, now=now, expiry_seconds=self.cfg.expiry_seconds, request_id=request_id,
+                env=env,
             )
         except ProposalError as error:
             self.audit.append("proposal_dropped", actor="executor", request_id=request_id, reason=str(error)[:200])
@@ -125,8 +130,11 @@ class Daemon:
         self.store.save(request)
         self.audit.append("requested", actor=origin, request_id=request.id, request=request.to_dict(),
                           request_hash=request.hash)
-        facts = self.facts(now)
-        note = guards.token_hint(facts, now) if request.target == "collector" else ""
+        facts = self.facts(now, request.env)
+        if request.env == "replay":
+            note = REPLAY_NOTE
+        else:
+            note = guards.token_hint(facts, now) if request.target == "collector" else ""
         message = self.notifier.post_request(request, facts, note)
         if message is not None:
             self.store.save(request, message)
@@ -295,7 +303,8 @@ class Daemon:
             return
         kind = item.get("kind")
         user = str(item.get("user", ""))
-        if kind == "proposal":
+        # 연습 구역 제안은 종류 이름이 다르다. 구역 칸만 더하면 이 구분을 모르는 옛 실행기가 실데이터 요청으로 만든다(모르는 종류는 버린다)
+        if kind in ("proposal", "replay_proposal"):
             origin = str(item.get("origin", ""))
             if not (origin.startswith("ai:") or origin.startswith("cli:")):
                 self.audit.append("proposal_dropped", actor="executor", request_id=None, reason="bad_origin")
@@ -304,7 +313,7 @@ class Daemon:
                 # 실행기가 꺼져 있던 사이 쌓인 제안은 요청으로 만들지 않는다(알람 상황이 이미 바뀌었다)
                 self.audit.append("proposal_dropped", actor=origin, request_id=None, reason="stale")
                 return
-            self.propose(item.get("proposal") or {}, origin)
+            self.propose(item.get("proposal") or {}, origin, "replay" if kind == "replay_proposal" else "real")
         elif kind == "approve":
             self.approve(str(item.get("request_id", "")), Approver("cli", user))
         elif kind == "reject":

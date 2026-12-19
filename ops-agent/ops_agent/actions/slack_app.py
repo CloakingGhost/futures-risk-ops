@@ -263,7 +263,7 @@ def request_blocks(request: Any, facts: Any, note: str) -> list[dict[str, Any]]:
     from ops_agent.common import KST
     from ops_agent.actions.model import parse_utc
 
-    label = request.spec.label
+    label = request.title
     drill = " [시험: 서버 dry-run, 클러스터 안 바뀜]" if request.drill else ""
     who = "AI 제안" if request.origin.startswith("ai:") else "사람(PC)"
     expires = parse_utc(request.expires_at).astimezone(KST).strftime("%H:%M")
@@ -287,7 +287,8 @@ def request_blocks(request: Any, facts: Any, note: str) -> list[dict[str, Any]]:
     if request.target == "collector" and not request.drill:
         approve["confirm"] = {
             "title": {"type": "plain_text", "text": "collector 조치"},
-            "text": {"type": "plain_text", "text": f"{label}. 수집이 잠시 멈춘다. 진행할까?"},
+            "text": {"type": "plain_text", "text": f"{label}. " + (
+                "연습 구역에서만 실행된다. 진행할까?" if request.env == "replay" else "수집이 잠시 멈춘다. 진행할까?")},
             "confirm": {"type": "plain_text", "text": "승인"},
             "deny": {"type": "plain_text", "text": "취소"},
         }
@@ -321,7 +322,7 @@ class SlackNotifier:
     def post_request(self, request: Any, facts: Any, guard_note: str) -> dict[str, str] | None:
         try:
             blocks = request_blocks(request, facts, guard_note)
-            response = self.web.chat_postMessage(channel=self.channel, text=f"[조치 요청] {request.spec.label}",
+            response = self.web.chat_postMessage(channel=self.channel, text=f"[조치 요청] {request.title}",
                                                  blocks=blocks)
         except Exception as error:  # noqa: BLE001 - Slack 실패는 기록만
             log.error("slack post failed: %s", _error_code(error))
@@ -330,7 +331,7 @@ class SlackNotifier:
         return {"channel": self.channel, "ts": ts} if response.get("ok") and ts else None
 
     def update_request(self, request: Any, message: dict[str, str] | None, text: str) -> None:
-        line = f"*[조치 요청] {request.spec.label}* `{request.id}`\n{text}"[:MAX_SECTION]
+        line = f"*[조치 요청] {request.title}* `{request.id}`\n{text}"[:MAX_SECTION]
         try:
             if message and message.get("ts"):
                 self.web.chat_update(channel=message["channel"], ts=message["ts"], text=line, blocks=[section(line)])

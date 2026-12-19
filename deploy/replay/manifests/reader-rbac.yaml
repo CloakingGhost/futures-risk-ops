@@ -1,6 +1,6 @@
 # MCP 읽기 계정(ops-agent-reader, margin-watch 네임스페이스의 SA)이 리플레이 네임스페이스도 읽게 한다(D3, 리플레이 응답기용).
 # 실 Role(deploy/helm/ops-agent-rbac)과 같은 읽기 규칙이다. 쓰기·Secret 은 없다. 네임스페이스와 함께 지워진다.
-# 쓰기 계정(ops-agent-operator)은 리플레이 네임스페이스에 아무 권한이 없다(실행기는 리플레이에 쓰지 않는다).
+# 실데이터용 쓰기 계정(margin-watch 의 ops-agent-operator)은 리플레이 네임스페이스에 아무 권한이 없다. 연습용은 operator-rbac.yaml 의 다른 계정이다.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
