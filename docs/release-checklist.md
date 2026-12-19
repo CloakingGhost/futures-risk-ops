@@ -31,7 +31,7 @@
 
 2026-12-19 개발 PC 에서 README 의 compose 명령을 따로 만든 프로젝트 이름으로 돌렸다: 54초 뒤 모든 서비스가 정상이 됐고, risk API 두 호출이 200 이었다(합성 시세). 이미지·의존성 캐시가 있는 PC 라 새 환경 확인을 대신하지 않는다.
 
-- [ ] 처음 보는 환경(Codespaces)에서 README 만 보고 1단계 성공: [install-test.md](install-test.md). 2026-12-19 시험은 **Dockerfile 을 고친 뒤** 성공했다([기록](ops-log/2026-12-19-u9-codespaces-install.md)). 태그 전에 고친 판으로 새 Codespace 에서 처음부터 한 번 더 확인한다
+- [x] 처음 보는 환경(Codespaces)에서 README 만 보고 1단계 성공: [install-test.md](install-test.md). 2026-12-19 첫 시험은 Dockerfile 을 고친 뒤 성공했고, 같은 날 병합된 `main`(ae23d42)에서 다시 해 약 10분에 막힘 없이 성공했다(사용자 보고, [기록](ops-log/2026-12-19-u9-codespaces-install.md)). 그 뒤 설치 절차(compose·Dockerfile·README 빠른 시작)가 바뀌면 다시 한다
 - [x] 걸린 시간과 막힌 곳을 기록하고 고쳤다(README 는 고칠 문장 없음, Dockerfile 수정)
 - [x] (선택) 2단계 k3d + Helm 이 되는 데까지 기록했다(6번까지 성공)
 
