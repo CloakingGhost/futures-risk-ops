@@ -125,6 +125,10 @@ jobs:
               }
           }
           if ($failed -gt 0) { exit 1 }
+      # 설치 점검 스크립트(U9): 합성 버전 출력으로 판정만 확인한다(도구를 실행하지 않는다)
+      - name: Install check scripts (scripts/test-check-env.sh, .ps1)
+        shell: bash
+        run: bash scripts/test-check-env.sh && pwsh -NoProfile -File scripts/test-check-env.ps1 && bash -n .devcontainer/install-k8s-tools.sh
       # 응답기 래퍼: .env 에서 SLACK_AI_WEBHOOK 한 줄만 넘기는지(가짜 uv, 합성값)
       - name: Responder wrapper (ops-agent/test-run-responder.ps1)
         shell: pwsh

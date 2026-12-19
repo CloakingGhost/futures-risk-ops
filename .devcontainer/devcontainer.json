@@ -1,0 +1,13 @@
+{
+  // 설치 시험용 Codespaces 설정(U9). 설명과 기록 양식은 docs/install-test.md.
+  // JDK 17 을 고정하려고 공식 Java 개발 컨테이너를 쓴다(Gradle 8.14.3 은 Java 25 로 실행되지 않는다). 키는 넣지 않는다.
+  "name": "futures-risk-ops",
+  "image": "mcr.microsoft.com/devcontainers/java:3-17-bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+  },
+  "forwardPorts": [8082],
+  "portsAttributes": {
+    "8082": { "label": "risk API", "onAutoForward": "silent" }
+  }
+}
