@@ -107,7 +107,7 @@ def test_start_is_proposed_only_when_the_alert_says_collector_is_down():
     down = _alert(deployment="collector")
     kept = propose.decide(_checked("start_collector", 1), (down,))
     assert (kept.action, kept.target, kept.dropped) == ("start", "collector", "")
-    quiet = propose.decide(_checked("start_collector", 1), (_alert(),))  # 체결 없음 알람에는 되살림을 붙이지 않는다
+    quiet = propose.decide(_checked("start_collector", 1), (_alert(),))  # 체결 없음 알람에는 켜기를 붙이지 않는다
     assert quiet.dropped == "not_collector_down" and "0대라는 알람이 아님" in propose.line(quiet)
     other = propose.decide(_checked("start_collector", 1), (_alert("NodeDiskUsageHigh", deployment="collector"),))
     assert other.dropped == "not_runbook_action"

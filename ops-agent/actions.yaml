@@ -6,8 +6,8 @@ expiry_seconds: 600                 # 승인 요청 만료(카드 Day 15 L65: 10
 max_per_day: 5                      # 진짜 실행(dry-run 제외) 전체 상한, KST 하루
 risk_restarts_per_day: 3            # risk 재시작 상한
 risk_restart_interval_minutes: 10   # risk 재시작 사이 최소 간격
-collector_actions_enabled: true     # collector 조치(재시작·멈춤·되살림). 사용자 결정 2026-12-15 로 켬(S10 은 장 닫힌 16:10~17:45). 끄려면 false
-collector_starts_per_day: 1         # collector 를 새로 띄우는 조치(재시작·되살림) 상한. KIS 접근토큰 '1일 1회 발급 원칙'의 안전 여유
+collector_actions_enabled: true     # collector 조치(재시작·멈춤·켜기). 사용자 결정 2026-12-15 로 켬(S10 은 장 닫힌 16:10~17:45). 끄려면 false
+collector_starts_per_day: 1         # collector 를 새로 띄우는 조치(재시작·켜기) 상한. KIS 접근토큰 '1일 1회 발급 원칙'의 안전 여유
 stalled_trade_seconds: 600          # 세션 중 collector 재시작은 마지막 체결 뒤 이만큼 지났거나(런북 ①: 10분)
 not_subscribed_seconds: 300         #   구독이 끊긴 채 이만큼 지났을 때만(수집이 이미 멈춤)
 quiet_windows:                      # 평일 KST, collector 조치 금지(16:00 일봉). 종가 단일가는 지표(collector_closing_auction)로 막는다

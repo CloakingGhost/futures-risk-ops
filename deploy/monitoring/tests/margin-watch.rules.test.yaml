@@ -172,7 +172,7 @@ tests:
               deployment: collector
             exp_annotations:
               summary: "collector 가 떠 있지 않다"
-              description: "collector 에 준비된 파드가 약 5분 동안 하나도 없다(장 시간과 상관없다). 일부러 끈 것이 아니면 되살린다."
+              description: "collector 에 준비된 파드가 약 5분 동안 하나도 없다(장 시간과 상관없다). 일부러 끈 것이 아니면 켠다."
 
   - name: "1-m 다시 뜨는 잠깐(3분)의 0대와 1대로 도는 것은 울리지 않는다"
     interval: 30s

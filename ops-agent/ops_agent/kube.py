@@ -160,7 +160,7 @@ def run_kubectl(args: Sequence[str], *, runner: Runner | None = None) -> str:
 # ---- 쓰기(U5): 사람이 승인한 요청만 실행기(ops_agent/actions/executor.py)가 부른다 ----
 # 읽기 함수(run_kubectl)와 따로 둔다. 계정이 다르고(ops-agent-operator), 모양은 아래 둘뿐이다.
 #   patch deployment <risk|collector> -n margin-watch --type merge -p <파드 템플릿 주석 2개>   (재시작)
-#   scale deployment/collector --replicas=<0|1> -n margin-watch                              (멈춤·되살림)
+#   scale deployment/collector --replicas=<0|1> -n margin-watch                              (멈춤·켜기)
 # 호출하는 쪽은 (조치, 대상, 요청 ID, 시각, dry_run) 만 넘기고 명령 문자열은 여기서만 만든다.
 # 권한(deploy/helm/ops-agent-rbac/templates/operator.yaml)은 이름 지정 deployment 2개의 get·patch 와 collector scale 뿐이다.
 OPERATOR_ACCOUNT = "system:serviceaccount:margin-watch:ops-agent-operator"

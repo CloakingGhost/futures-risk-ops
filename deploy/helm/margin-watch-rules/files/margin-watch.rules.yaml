@@ -56,7 +56,7 @@ groups:
           severity: critical
         annotations:
           summary: "{{ if $labels.deployment }}collector 가 떠 있지 않다{{ else }}장중인데 체결이 들어오지 않는다{{ end }}"
-          description: "{{ if $labels.deployment }}collector 에 준비된 파드가 약 5분 동안 하나도 없다(장 시간과 상관없다). 일부러 끈 것이 아니면 되살린다.{{ else if lt $value 0.0 }}{{ $labels.job }} ({{ $labels.instance }}) 가 세션이 열려 있는데 시작한 뒤 체결을 한 번도 받지 못했다. collector_ws_state 가 SUBSCRIBED 가 아니면 KIS 접속·구독 문제이고, SUBSCRIBED 면 시장이 멈췄는지 본다.{{ else }}{{ $labels.job }} ({{ $labels.instance }}) 가 세션이 열려 있는데 마지막 체결을 받은 지 {{ $value | humanizeDuration }} 가 지났다. 종가 단일가 구간(collector_closing_auction)은 뺐다.{{ end }}"
+          description: "{{ if $labels.deployment }}collector 에 준비된 파드가 약 5분 동안 하나도 없다(장 시간과 상관없다). 일부러 끈 것이 아니면 켠다.{{ else if lt $value 0.0 }}{{ $labels.job }} ({{ $labels.instance }}) 가 세션이 열려 있는데 시작한 뒤 체결을 한 번도 받지 못했다. collector_ws_state 가 SUBSCRIBED 가 아니면 KIS 접속·구독 문제이고, SUBSCRIBED 면 시장이 멈췄는지 본다.{{ else }}{{ $labels.job }} ({{ $labels.instance }}) 가 세션이 열려 있는데 마지막 체결을 받은 지 {{ $value | humanizeDuration }} 가 지났다. 종가 단일가 구간(collector_closing_auction)은 뺐다.{{ end }}"
 
       # ② 적재 지연 p95. 체결 수신부터 tick_trade 배치 INSERT 가 끝날 때까지(배치 대기 최대 약 0.2초 포함)의 95번째 백분위가 1초를 넘는다.
       #   히스토그램 칸 경계에 1초가 있어서 칸 안 보간 오차가 이 기준에서 가장 작다. 체결이 없으면 rate 가 0 이라 NaN 이고 알리지 않는다.

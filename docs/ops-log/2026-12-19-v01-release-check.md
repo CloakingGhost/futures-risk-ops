@@ -6,7 +6,7 @@
 
 | 시각(KST) | 일 |
 |---|---|
-| 17:29 | 태그 PR #62(collector·risk `ae23d42`)와 PR #63(알람 ① 두 경우 추가, 0대면 AI 되살림 제안) 병합 |
+| 17:29 | 태그 PR #62(collector·risk `ae23d42`)와 PR #63(알람 ① 두 경우 추가, 0대면 AI 켜기 제안) 병합 |
 | 17:31 | 알람 규칙(`margin-watch-rules`)과 risk 가 Argo CD 로 반영된 것 확인 |
 | 17:3x | collector 수동 동기화, `ae23d42` 로 1/1, 10분 로그에 WARN·ERROR 0건 |
 

@@ -185,8 +185,8 @@ PC CLI propose ──────┴→ inbox → 실행기(mw-actions) ──�
 
 | 항목 | 내용 |
 |---|---|
-| 허용 조치 | risk 재시작, collector 재시작, collector 멈춤(레플리카 0), collector 되살림(레플리카 1). 그 밖은 kubectl 을 부르기 전에 거절. **늘리려면 사용자 결정**(`ops_agent/actions/model.py`) |
-| AI 제안 | 알람 → 조치 대응표 안만: `CollectorNoTradeInSession`→collector 재시작(수집 멈춤) 또는 되살림(라벨 `deployment=collector`, 곧 0대일 때만. 2026-12-19), `DbConnectionsHigh`→risk 재시작, `PodRestartingRepeatedly`(collector)→collector 멈춤. 근거 대조에서 살아남은 원인 후보를 가리켜야 한다. 되살림은 그 밖에는 사람만. 되살림은 collector 지표를 볼 수 없으므로 가드가 파드 수·하루 상한·조용한 시간만 본다 |
+| 허용 조치 | risk 재시작, collector 재시작, collector 멈춤(레플리카 0), collector 켜기(레플리카 1). 그 밖은 kubectl 을 부르기 전에 거절. **늘리려면 사용자 결정**(`ops_agent/actions/model.py`) |
+| AI 제안 | 알람 → 조치 대응표 안만: `CollectorNoTradeInSession`→collector 재시작(수집 멈춤) 또는 켜기(라벨 `deployment=collector`, 곧 0대일 때만. 2026-12-19), `DbConnectionsHigh`→risk 재시작, `PodRestartingRepeatedly`(collector)→collector 멈춤. 근거 대조에서 살아남은 원인 후보를 가리켜야 한다. 켜기는 그 밖에는 사람만. 켜기는 collector 지표를 볼 수 없으므로 가드가 파드 수·하루 상한·조용한 시간만 본다 |
 | 승인 | Slack `#approvals` 버튼(승인·거부·긴급 중단) 또는 PC CLI. Slack 클릭은 승인자 멤버 ID·승인 채널·우리 봇이 올린 메시지·실행기가 그 요청을 올린 메시지(ts)일 때만 인정. 요청은 10분 뒤 만료, 한 번만 |
 | 실행 직전 다시 확인 | 감사 로그를 파일에서 다시 읽어 승인 줄·요청 해시·한 번만·긴급 중단·만료, 그리고 가드 |
 | 가드(`actions.yaml`) | 하루 5회, risk 재시작 3회·10분 간격. collector 조치는 `collector_actions_enabled` 로 켜고 끈다(2026-12-15 사용자 결정으로 켬). 세션 중 collector 재시작은 수집이 이미 멈췄을 때만, 세션 중 collector 멈춤은 ⑦ 이 collector 로 울리고 마지막 체결이 120초보다 오래됐을 때만(다시 떠서 받고 있으면 거절, 2026-12-18 U7 Q5), 종가 단일가·평일 15:55~16:10 금지, collector 띄우기 하루 1회(KIS 접근토큰 발급 여유), 지금 값을 못 읽으면 거절 |

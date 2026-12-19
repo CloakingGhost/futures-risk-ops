@@ -25,11 +25,11 @@ ACTIONS: dict[tuple[str, str], ActionSpec] = {
     ("restart", "risk"): ActionSpec("risk 재시작", starts_collector=False),
     ("restart", "collector"): ActionSpec("collector 재시작", starts_collector=True),
     ("stop", "collector"): ActionSpec("collector 멈춤(레플리카 0)", starts_collector=False),
-    ("start", "collector"): ActionSpec("collector 되살림(레플리카 1)", starts_collector=True),
+    ("start", "collector"): ActionSpec("collector 켜기(레플리카 1)", starts_collector=True),
 }
 
 # AI 가 알람마다 제안할 수 있는 조치(런북 ①⑥⑦ 의 조치 단계). 여기 없는 알람은 제안 없음.
-# ① 의 되살림은 'collector 가 0대' 알람일 때만이다(2026-12-19 사용자 결정 A: AI 제안 → 사람 승인. 응답기가 라벨을 본다).
+# ① 의 켜기는 'collector 가 0대' 알람일 때만이다(2026-12-19 사용자 결정 A: AI 제안 → 사람 승인. 응답기가 라벨을 본다).
 # ⑦ 은 collector 가 되풀이해 죽을 때만 멈춤이다(응답기가 라벨을 보고, 실행기 가드가 지금 울리는지 다시 본다).
 ALERT_ACTIONS: dict[str, frozenset[tuple[str, str]]] = {
     "CollectorNoTradeInSession": frozenset({("restart", "collector"), ("start", "collector")}),
