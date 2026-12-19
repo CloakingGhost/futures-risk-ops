@@ -57,6 +57,7 @@ Terraform(클라우드 자원을 코드로 만드는 도구) 모듈은 **배포 
 
 - [ ] [CHANGELOG.md](../CHANGELOG.md) 의 0.1.0 에 날짜를 적고, 마지막 병합까지 반영했다
 - [ ] 알려진 한계가 [open-items](history/open-items.md) 와 맞다
+- [ ] 증거금률 값과 확인 날짜가 최신이다([margin-rates](history/margin-rates.md). 2026-12-07 점검 기록이 2026-12-19 현재 없다)
 - [ ] 알람 사각지대(시작 뒤 체결 0, collector 지표 소실)를 v0.1 전에 다시 본다(open-items)
 - [ ] 증거금률이 그 달 값이다(`risk/src/main/resources/application.yml`, [margin-rates](history/margin-rates.md))
 
