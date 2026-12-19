@@ -9,7 +9,8 @@ ARG GRADLE_ARGS=""
 WORKDIR /src
 COPY . .
 # Windows 에서 복사하면 실행 권한이 빠질 수 있어 다시 준다. 테스트는 이미지 밖(./gradlew test)에서 돌린다
-RUN --mount=type=cache,target=/root/.gradle \
+# 동시에(병렬로) 빌드하면서, 세 Gradle 프로세스가 똑같은 캐시 볼륨(/root/.gradle)의 락 파일(journal-1.lock)을 서로 잡으려고 경쟁했기 때문에 `,sharing=locked`로 막음
+RUN --mount=type=cache,target=/root/.gradle,sharing=locked \
     chmod +x gradlew \
     && ./gradlew --no-daemon -q $GRADLE_ARGS :risk:bootJar \
     && find risk/build/libs -name '*.jar' ! -name '*-plain.jar' -exec cp {} /app.jar \;
