@@ -42,6 +42,8 @@ POLL_BACKOFF_MAX = 300
 def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
+SENT_AT_ONCE = frozenset({"CollectorNoTradeInSession"})  # kube-prometheus-stack-values.yaml 의 group_wait: 0s
+
 
 class Responder:
     def __init__(
@@ -132,7 +134,12 @@ class Responder:
         return self.send(slack.format_notice(alerts, kind, self.cfg.runbook_base, reason))
 
     def _wait_for_original_alert(self, alerts: tuple[poll.Alert, ...]) -> None:
-        """Alertmanager 의 원래 알람(group_wait 30초)이 먼저 가도록 시작 뒤 min_post_delay_seconds 까지 기다린다."""
+        """Alertmanager 의 원래 알람(group_wait 30초)이 먼저 가도록 시작 뒤 min_post_delay_seconds 까지 기다린다.
+
+        ① 은 모으지 않고 바로 보내므로(group_wait 0초) 기다리지 않는다.
+        """
+        if all(alert.name in SENT_AT_ONCE for alert in alerts):
+            return
         due = min(alert.starts_at for alert in alerts) + timedelta(seconds=self.cfg.min_post_delay_seconds)
         wait = (due - self.clock()).total_seconds()
         if wait > 0:

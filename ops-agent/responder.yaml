@@ -14,7 +14,7 @@ alerts:
   - CollectorDailyCloseStale
 
 model: sonnet                # claude -p --model. 구독(Pro)으로 돈다. API 키로 부르지 않는다
-poll_seconds: 15             # Alertmanager 를 읽는 간격
+poll_seconds: 10             # Alertmanager 를 읽는 간격
 batch_seconds: 60            # 시작 시각이 이 안에 모인 알람은 한 조사로 묶는다
 queue_max: 3                 # 조사 하나가 도는 동안 기다릴 수 있는 묶음 수. 넘으면 '대기 초과' 한 줄
 max_per_hour: 4              # 조사 상한(개발과 같은 5시간 한도를 나눠 쓴다). 넘으면 '상한' 한 줄(시간당 1번)

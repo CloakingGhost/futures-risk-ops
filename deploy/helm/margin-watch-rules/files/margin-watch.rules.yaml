@@ -11,11 +11,12 @@
 # 알람으로 울려 Slack #alerts 로 간다. ⑤(노드 디스크)는 노드 지표라 네임스페이스가 없다.
 # 리플레이용 사본(이름 앞 Replay, namespace="margin-watch-replay")은 deploy/replay/rules.sh 가 이 파일에서 만든다.
 groups:
-  - name: margin-watch.collector
+  - name: margin-watch.stopped
+    interval: 10s
     rules:
       # ① 수집 중단 가운데 '꺼짐': collector 를 0대로 내렸다. 기다리지 않고 바로 알린다(2026-12-19 사용자 결정).
       #   '원하는 대수'(spec)를 본다. 배포·재시작 중에는 이 값이 1 그대로라 헷갈릴 일이 없다. 그래서 for 를 두지 않는다.
-      #   지표를 30초마다 읽고 규칙을 30초마다 계산하므로 꺼진 뒤 최대 1분쯤 걸린다. 일부러 끈 경우에도 울린다.
+      #   지표(kube-state-metrics)도 이 규칙도 10초마다 본다. 꺼진 뒤 최대 20초쯤 걸린다. 일부러 끈 경우에도 울린다.
       #   알람 이름은 아래 규칙과 같다(런북·응답기·Slack 경로가 하나다). 라벨까지 같으면 Prometheus 가 두 규칙의 상태를 같은 시계열에
       #   쓰다 부딪히므로(promtool 이 잡음) reason 라벨로 가른다.
       - alert: CollectorNoTradeInSession
@@ -27,6 +28,8 @@ groups:
           summary: "collector 가 꺼져 있다(0대)"
           description: "collector 가 0대로 내려가 시세를 받지 못한다(장 시간과 상관없이 알린다). 일부러 끈 것이 아니면 되살린다."
 
+  - name: margin-watch.collector
+    rules:
       # ① 수집 중단. 아래 셋 가운데 하나(2026-12-19 에 뒤의 둘을 더했다. 알람 8개는 그대로다).
       #   (1) 세션이 열려 있고(collector_market_session_open{namespace="margin-watch"} == 1), 마지막 체결 수신 뒤 120초가 지났고, 종가 단일가 구간이 아니다.
       #   (2) 세션이 열려 있는데 시작한 뒤 체결을 한 번도 받지 못했다(타임스탬프 0). KIS 접속·구독 실패가 여기에 걸린다.

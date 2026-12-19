@@ -35,7 +35,7 @@ ALL_SCENARIOS, ANSWERS = mw_eval.load_definitions()
 D1 = {
     "title": "수집기(collector)가 꺼짐", "inject": ["collector-stop.sh"], "revert": ["collector-stop.sh", "--revert"],
     "hold_minutes": None, "expect": ["CollectorNoTradeInSession"],
-    # 알람 ① 의 '꺼져 있다(0대)' 규칙은 기다리지 않는다. 지표 읽기 30초 + 규칙 계산 30초, 정수 분이라 올림
+    # 알람 ① 의 '꺼져 있다(0대)' 규칙은 기다리지 않는다. 지표 읽기 10초 + 규칙 계산 10초, 정수 분이라 올림
     "detect_max_minutes": 1,
 }
 D1_ANSWER = {

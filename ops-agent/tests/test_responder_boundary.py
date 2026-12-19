@@ -118,7 +118,8 @@ def test_boundary_only_poll_reads_alertmanager_and_investigate_never_calls_kubec
 def test_boundary_target_alerts_match_the_slack_route_and_the_rule_file():
     targets = sorted(load().alerts)
     values = yaml.safe_load((REPO / "deploy/monitoring/kube-prometheus-stack-values.yaml").read_text(encoding="utf-8"))
-    (route,) = values["alertmanager"]["config"]["route"]["routes"]
+    route, drill = values["alertmanager"]["config"]["route"]["routes"]
+    assert drill["receiver"] == "null" and drill["matchers"] == ['alertname = "ReplayCollectorNoTradeInSession"']
     matcher = re.fullmatch(r'alertname =~ "(.+)"', route["matchers"][0])
     rules = (REPO / "deploy/helm/margin-watch-rules/files/margin-watch.rules.yaml").read_text(encoding="utf-8")
     assert sorted(matcher.group(1).split("|")) == targets

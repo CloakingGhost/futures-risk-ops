@@ -19,7 +19,7 @@ from ops_agent.responder.poll import Alert
 from ops_agent.responder.slack import MAX_CHARS, ORIGIN_KO, escape, runbook_link
 
 # Prometheus 는 울리는 알람을 1분마다 다시 보낸다(기본 resend-delay). Alertmanager 가 다시 떠서 목록이 잠깐 빈 것을 풀림으로 보지 않게
-# 그보다 폴링 한 번(15초) 길게 본다
+# 그보다 15초 길게 본다(폴링은 10초)
 CLOSE_SECONDS = 75
 RESULT_KO = {"verified": "실행 뒤 정상 확인됨", "verify_timeout": "실행했지만 제한 시간 안에 정상 확인 안 됨", "failed": "실행 실패"}
 FOOTER = "_기록으로 자동으로 만든 초안이다. 알람이 풀린 것이 복구와 같지는 않다(장이 끝나도 풀린다). 사람이 확인하고 채운다._"
