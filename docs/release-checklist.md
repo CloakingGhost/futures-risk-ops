@@ -6,24 +6,24 @@
 
 - [ ] 태그를 달 커밋에서 `ci` 가 녹색이다: `gh run list --branch main --limit 3`
 - ~~같은 커밋에서 PC 로도 통과한다~~ → `ci` 가 같은 시험을 모두 돌리므로 PC 에서 따로 확인하지 않는다(2026-12-19 사용자 결정)
-- [ ] (마지막 리플레이 뒤에 `collector/`·`db/`·`replayer/` 의 코드가 바뀐 경우만) 리플레이 회귀 확인: 합성 파일을 연습 구역에서 다시 흘려 collector 가 적재한 건수가 파일 건수와 같다([deploy/replay/README.md](../deploy/replay/README.md)). 장 닫힌 때만. 2026-12-19 현재 바뀐 코드 없음
-- [ ] `.trivyignore` 예외의 만료일이 지나지 않았다
+- [x] (마지막 리플레이 뒤에 `collector/`·`db/`·`replayer/` 의 코드가 바뀐 경우만) 리플레이 회귀 확인: 합성 파일을 연습 구역에서 다시 흘려 collector 가 적재한 건수가 파일 건수와 같다([deploy/replay/README.md](../deploy/replay/README.md)). 장 닫힌 때만. 2026-12-19 현재 바뀐 코드 없음. 확인 2026-12-19: 12/17 뒤 `collector/src` 는 시험 코드 1건(6f3b4ef)만 바뀌었다
+- [x] `.trivyignore` 예외의 만료일이 지나지 않았다. 확인 2026-12-19: 2건, 만료 2027-01-31
 
 ## 2. 비밀값과 실제 시세 (전체 이력)
 
-- [ ] main 의 최신 `ci` 가운데 `secrets` 잡(전체 이력 gitleaks)이 녹색이다. PR 의 `secrets` 는 그 PR 의 커밋만 본다
-- [ ] 이력에 데이터 파일이 없다. 아래 결과가 합성 파일(`synthetic-small.csv`)뿐인지 본다
+- [x] main 의 최신 `ci` 가운데 `secrets` 잡(전체 이력 gitleaks)이 녹색이다. PR 의 `secrets` 는 그 PR 의 커밋만 본다. 확인 2026-12-19: `1bc9425` 의 `secrets` 성공(태그 커밋에서 다시 본다)
+- [x] 이력에 데이터 파일이 없다. 아래 결과가 합성 파일(`synthetic-small.csv`)뿐인지 본다
   ```bash
   git log --all --name-only --pretty=format: | grep -iE '\.(csv|gz|dump|sql\.gz|har|pcap|capture|tick|mst|zip)$' | sort -u
   ```
-- [ ] 위 목록의 파일은 첫 줄이 `# synthetic` 이거나, 코드가 만든 값임을 설명할 수 있다
-- [ ] 문서·운영 기록에 실제 가격·거래량 값이 없다(시각·건수·비율만). `docs/` 를 사람이 훑는다
-- [ ] 문서에 개인 경로·이메일·계좌번호·Slack ID 가 없다. 2026-12-19 지금 문서는 패턴 검색으로 확인해 개인 경로 4곳을 지웠다(옛 커밋 이력에는 남아 있다). 계좌번호는 사람이 본다
+- [x] 위 목록의 파일은 첫 줄이 `# synthetic` 이거나, 코드가 만든 값임을 설명할 수 있다. 확인 2026-12-19: `synthetic-small.csv` 하나, 첫 줄 `# synthetic`
+- [x] 문서·운영 기록에 실제 가격·거래량 값이 없다(시각·건수·비율만). `docs/` 를 사람이 훑는다 확인 2026-12-19: 가격 모양 숫자를 검색해 나온 것은 합성값뿐이었다([기록](ops-log/2026-12-19-v01-release-check.md))
+- [x] 문서에 개인 경로·이메일·계좌번호·Slack ID 가 없다. 2026-12-19 지금 문서는 패턴 검색으로 확인해 개인 경로 4곳을 지웠다(옛 커밋 이력에는 남아 있다). 계좌번호는 사용자가 확인했다(2026-12-19, 사용자 보고)
 
 ## 3. 저장소 기본 파일
 
-- [ ] [LICENSE](../LICENSE)(Apache-2.0)
-- [ ] [README](../README.md) 의 면책 문구(투자 조언 아님, 결과 책임 없음, 주문 기능 없음)
+- [x] [LICENSE](../LICENSE)(Apache-2.0). 확인 2026-12-19
+- [x] [README](../README.md) 의 면책 문구(투자 조언 아님, 결과 책임 없음, 주문 기능 없음). 확인 2026-12-19
 - [x] [SECURITY.md](../SECURITY.md) 가 있고, GitHub 저장소의 **Private vulnerability reporting 이 켜져 있다**(Settings → Code security). 2026-12-19: 처음엔 꺼져 있었고, 같은 날 사용자가 켠 것을 확인했다(`enabled: true`)
 - [x] SECURITY.md 의 답변 기간 빈칸을 채웠거나, 비워 두기로 정했다 → 처음 답변 2일, 수정 7일(2026-12-19 사용자 결정)
 
@@ -36,6 +36,8 @@
 - [x] (선택) 2단계 k3d + Helm 이 되는 데까지 기록했다(6번까지 성공)
 
 ## 5. 배포 대상과 이미지 (arm64)
+
+**2026-12-19: 해당 없음.** ARM 서버를 배정받지 않는 것으로 보고, v0.1 은 소스를 받아 자기 PC 에서 빌드해 쓰는 방식으로 낸다([local-guide.md](local-guide.md), 사용자 결정). 아래 칸은 서버가 배정되면 다시 쓴다.
 
 배포 예정지는 OCI(Oracle Cloud)의 ARM 무료 서버다. **아직 배정받지 못했고, 못 받을 수도 있다.** 2026-12-19 에 저장소와 이미지를 확인한 결과:
 
@@ -58,17 +60,17 @@ Terraform(클라우드 자원을 코드로 만드는 도구) 모듈은 **배포 
 ## 6. 변경 기록과 알려진 한계
 
 - [ ] [CHANGELOG.md](../CHANGELOG.md) 의 0.1.0 에 날짜를 적고, 마지막 병합까지 반영했다
-- [ ] 알려진 한계가 [open-items](history/open-items.md) 와 맞다
+- [x] 알려진 한계가 [open-items](history/open-items.md) 와 맞다. 확인 2026-12-19(휴장일 한계를 CHANGELOG 에 더했다)
 - [x] 증거금률 값과 확인 날짜가 최신이다([margin-rates](history/margin-rates.md). 2026-12-19 사용자 확인, 다음 점검 2027-01-04. 태그가 그 뒤면 다시 본다)
 - [x] 알람 사각지대 두 가지(시작 뒤 체결 0, collector 지표 소실)를 v0.1 전에 고쳤다(2026-12-19, 알람 ①. [open-items](history/open-items.md))
 - [ ] collector 0대 알람 → AI 되살림 제안 → 승인 → 켜짐을 실제 클러스터에서 한 번 확인했다
-- [ ] 증거금률이 그 달 값이다(`risk/src/main/resources/application.yml`, [margin-rates](history/margin-rates.md))
+- [x] 증거금률이 그 달 값이다(`risk/src/main/resources/application.yml`, [margin-rates](history/margin-rates.md)). 확인 2026-12-19(12월 값)
 
 ## 7. 되돌리기
 
-- [ ] 직전 배포의 이미지 태그를 적어 두었다(`deploy/gitops/values/*.yaml` 의 지금 값). 되돌리기는 그 태그로 되돌리는 PR 을 병합하는 것이다. collector 는 그 뒤 창 안에서 수동 동기화한다([deploy-argocd.md](deploy-argocd.md))
+- [x] 직전 배포의 이미지 태그를 적어 두었다(`deploy/gitops/values/*.yaml` 의 지금 값). 되돌리기는 그 태그로 되돌리는 PR 을 병합하는 것이다. collector 는 그 뒤 창 안에서 수동 동기화한다([deploy-argocd.md](deploy-argocd.md)). 2026-12-19 기록: collector·risk `ae23d42`(지금), 그 전 `e6ec0c8`
 - [ ] 태그를 달기 직전 백업이 PC 에 있다(`pull-backups.log`)
-- [ ] DB 구조(Flyway)가 바뀌었다면 옛 이미지가 새 구조에서 도는지 확인했다. 안 돌면 되돌리기는 백업 복원이다
+- [x] DB 구조(Flyway)가 바뀌었다면 옛 이미지가 새 구조에서 도는지 확인했다. 안 돌면 되돌리기는 백업 복원이다. 확인 2026-12-19: `e6ec0c8` 뒤로 `db/` 변경 없음
 - [ ] 잘못 단 태그는 지우지 않고 다음 패치 버전(0.1.1)을 낸다. 비밀값이 새었으면 태그와 상관없이 **키를 먼저 폐기**한다
 
 ## 태그 다는 법

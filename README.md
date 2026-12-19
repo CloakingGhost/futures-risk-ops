@@ -12,6 +12,8 @@ KIS(한국투자증권) Open API로 코스피200 선물 시세를 자기 PC에�
 
 ## 빠른 시작 (KIS 키 없이, 합성 시세)
 
+**쓰기만 하려면 [docs/local-guide.md](docs/local-guide.md)** 를 본다(Docker 만 있으면 된다. Windows PowerShell 명령, 실제 시세 전환, 직접 챙길 것 포함). 아래는 시험까지 함께 돌리는 개발자용이다.
+
 시뮬레이터(가짜 시세를 내보내는 작은 서버)와 PostgreSQL 로 처음부터 끝까지 돌려 본다. KIS 계정과 키는 필요 없다.
 
 필요한 것: Git, JDK 17 이상, Docker(Compose 포함), Bash(Linux·macOS·Codespaces·Git Bash), `openssl`·`curl`. Windows 는 저장소 경로에 한글이 없어야 한다. 도구 버전은 `./scripts/check-env.sh`(Windows PowerShell 은 `scripts\check-env.ps1`)로 확인한다.

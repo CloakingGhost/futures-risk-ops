@@ -14,9 +14,9 @@
 |---|---|
 | `KIS_APP_KEY`, `KIS_APP_SECRET` | KIS 실전 API (`kis` 프로필) |
 | `KIS_PAPER_APP_KEY`, `KIS_PAPER_APP_SECRET` | KIS 모의투자 API (`kis-paper` 프로필) |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD` | docker compose 와 collector |
 
 시뮬레이터는 키가 필요 없다.
-| `POSTGRES_USER`, `POSTGRES_PASSWORD` | docker compose 와 collector |
 
 `docker compose` 는 `.env` 를 자동으로 읽는다. Gradle 과 스프링은 읽지 않으므로 같은 터미널에서 환경변수로 넣는다.
 
