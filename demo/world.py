@@ -206,7 +206,7 @@ class FakeWorld:
             f"*런북* <https://example.invalid/runbook|{name}> 조치 {step}\n_AI 가 만든 분석이다. 조치 전에 사람이 확인한다._")
         fix = {"setting": "", "fix": ""}
         if self.script == "env-break.sh" and self.proposes:
-            fix = {"setting": "SPRING_DATASOURCE_URL", "fix": "DB 호스트 이름이 postgress 로 적혀 있다. 실제 DB 서비스 이름을 확인해 고친다(지어낸 글)"}
+            fix = {"setting": "SPRING_DATASOURCE_URL", "fix": "DB 주소의 호스트 이름이 틀렸다. 실제 DB 서비스 이름과 맞춰 본다(지어낸 글)"}
             message = message.replace("*런북*", f"*사람이 고칠 것* {fix['setting']}: {fix['fix']}\n*런북*")
         proposal = {"action": action, "target": "collector" if action else "", "dropped": ""} if self.proposes else {"action": "", "target": "", "dropped": ""}
         return [{"alerts": [name], "status": "ok", "target": "replay", "starts_at": start.isoformat(),

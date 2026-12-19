@@ -17,7 +17,7 @@ class DatabaseFailureAnalyzer extends AbstractFailureAnalyzer<SQLException> {
     protected FailureAnalysis analyze(Throwable rootFailure, SQLException cause) {
         for (Throwable t = cause; t != null; t = t.getCause()) {
             if (t instanceof UnknownHostException) {
-                return found("unknown database host '" + t.getMessage() + "'", "the host name in SPRING_DATASOURCE_URL", rootFailure);
+                return found("unknown database host", "the host name in SPRING_DATASOURCE_URL", rootFailure);
             }
             if (t instanceof ConnectException || t instanceof SocketTimeoutException) {
                 return found("the database does not answer", "the host and port in SPRING_DATASOURCE_URL, and that the database is running", rootFailure);
