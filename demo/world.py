@@ -1,7 +1,7 @@
 """데모 화면이 바깥을 만지는 유일한 곳. RealWorld = 연습 구역, FakeWorld = 클러스터 없이 화면만 시험(--fake).
 
 - 장애: chaos/ 스크립트만 부른다(mw_eval.chaos). 네임스페이스·장 시간 안전장치는 그 스크립트 안에 있고 여기서 건너뛸 길이 없다.
-- kubectl: 연습 구역 읽기 두 가지(리플레이어 로그, risk 의 최신 체결)뿐이다. 알람은 ops_agent 의 읽기 계정으로 읽는다.
+- kubectl: 연습 구역 읽기 세 가지(리플레이어 로그, risk 의 최신 체결, 수집기 대수)뿐이다. 알람은 ops_agent 의 읽기 계정으로 읽는다.
 - 승인 요청: 기존 명령 `python -m ops_agent.actions propose … --replay` 만. --replay 는 여기 고정이라 승인해도 연습 구역에서만 실행된다.
 """
 
@@ -67,6 +67,14 @@ class RealWorld:
             if body.get("source") != "REPLAY":
                 return None
             return str(body["tradedAt"]), float(body["futuresPrice"])
+        except (WorldError, ValueError, KeyError, TypeError):
+            return None
+
+    def replicas(self) -> tuple[int, int] | None:
+        """연습 구역 수집기의 (준비된 대수, 목표 대수). 못 읽으면 None."""
+        try:
+            body = json.loads(self._kubectl("-n", REPLAY_NS, "get", "deployment", "collector", "-o", "json"))
+            return int(body["status"].get("readyReplicas", 0)), int(body["spec"]["replicas"])
         except (WorldError, ValueError, KeyError, TypeError):
             return None
 
@@ -167,6 +175,13 @@ class FakeWorld:
             self.level = round((self.level + self.random.choice((-2, -1, -1, 0, 1, 1, 2)) * 0.05) / 0.05) * 0.05
             self.stamp = self.clock().isoformat()
         return getattr(self, "stamp", ""), round(self.level, 2)
+
+    def replicas(self) -> tuple[int, int] | None:
+        self._approved()
+        down = self.down_at is not None and self.script in ("collector-stop.sh", "config-break.sh")
+        if not down or self._passed(self.up_at, self.RECOVER_AFTER):
+            return 1, 1
+        return 0, 0 if self.script == "collector-stop.sh" and self.up_at is None else 1
 
     def alerts(self) -> list[dict[str, Any]]:
         # 재시작·재접속 알람은 창(30분)이 지나야 꺼진다. 화면 시험에서는 60초로 줄인다

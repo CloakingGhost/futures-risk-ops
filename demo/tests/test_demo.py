@@ -75,6 +75,7 @@ def test_main_scene_recovers_by_the_approved_action_alone():
         "탐지 시간": "pass", "첫 보고 시간": "pass", "원인 1순위": "hit", "런북 단계": "hit", "내부·외부 구분": "hit", "승인 없는 변경": "pass"}
     advance(clock, engine, 30)
     assert engine.track.points[-1][1] is None    # 승인 전에는 되살아나지 않는다
+    assert shot["collector"] == {"tone": "no", "text": "수집기 0/0 · 꺼짐"}
     assert world.asked[2] is False               # 시험이 아니라 진짜 실행
     world.APPROVE_AFTER = (clock.now - world.asked[1]).total_seconds()  # 지금 Slack 에서 승인
     advance(clock, engine, 18)
@@ -101,6 +102,31 @@ def test_config_fault_is_fixed_by_a_person_and_its_request_stays_a_dry_run():
     assert engine.run.traded_at > engine.run.reverted
     advance(clock, engine, 60)
     assert states(engine) == ["done"] * 6
+
+
+def test_collector_state_goes_off_starting_then_normal():
+    clock, _, engine = make()
+    seen = []
+    engine.poll()
+    engine.inject("D1")
+    for _ in range(20):
+        advance(clock, engine, 3)
+        text = engine.snapshot()["collector"]["text"]
+        if not seen or seen[-1] != text:
+            seen.append(text)
+    assert seen == ["수집기 0/0 · 꺼짐", "수집기 0/1 · 켜지는 중", "수집기 1/1 · 정상"]
+
+
+def test_collector_state_tells_a_crash_loop_from_a_start(monkeypatch):
+    run = pipeline.Run("demo-1", "I1", Clock().now)
+    assert pipeline.collector_state((0, 1), run)["text"] == "수집기 0/1 · 켜지지 못함"
+    run.reverted = Clock().now
+    assert pipeline.collector_state((0, 1), run)["text"] == "수집기 0/1 · 켜지는 중"
+    assert "읽지 못함" in pipeline.collector_state(None, None)["text"]
+    real = RealWorld.__new__(RealWorld)
+    asked = []
+    monkeypatch.setattr(real, "_kubectl", lambda *a: asked.append(a) or '{"spec": {"replicas": 1}, "status": {}}', raising=False)
+    assert real.replicas() == (0, 1) and asked[0][:3] == ("-n", "margin-watch-replay", "get")
 
 
 @pytest.mark.parametrize("bad", ["expired", "rejected", "denied"])

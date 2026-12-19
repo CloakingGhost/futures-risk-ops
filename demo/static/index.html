@@ -16,7 +16,7 @@ header { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 16px; }
 h1 { font-size:22px; margin:0; } h2 { font-size:16px; margin:0 0 8px; }
 .muted { color:var(--muted); } .clock { margin-left:auto; font-variant-numeric:tabular-nums; font-size:18px; }
 .tag { border:1px solid var(--line); border-radius:999px; padding:1px 10px; background:var(--surface); }
-.tag.ok { color:var(--good); } .tag.no { color:var(--bad); }
+.tag.ok { color:var(--good); } .tag.no { color:var(--bad); } .tag.warn { color:var(--turn); }
 .bar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:14px 0 10px; }
 button { font:inherit; font-weight:600; padding:8px 16px; border-radius:8px; border:1px solid var(--line); background:var(--surface); color:var(--text); cursor:pointer; }
 button.main { background:#1c66bd; border-color:#1c66bd; color:#fff; } button.revert { border-color:var(--good); color:var(--good); }
@@ -59,7 +59,7 @@ a { color:var(--active); } ul.links { margin:8px 0 0; padding-left:18px; } [hidd
   <div class="grid">
     <div class="col">
       <section><h2>코스피200 선물 가격 (합성)</h2>
-        <div class="price"><b id="last">-</b><span id="silent" class="muted"></span></div>
+        <div class="price"><b id="last">-</b><span id="silent" class="muted"></span> <span id="collector" class="tag" title="준비된 대수/목표 대수" hidden></span></div>
         <div class="plot" id="plot"><svg id="chart" role="img" aria-label="합성 선물 가격 선. 선이 끊긴 곳은 체결이 들어오지 않은 시간"></svg><div class="tip" id="tip" hidden></div></div>
         <details><summary class="muted">표로 보기(최근 10개)</summary><table><thead><tr><th>시각</th><th>가격</th></tr></thead><tbody id="rows"></tbody></table></details>
       </section>
@@ -162,6 +162,8 @@ function show(s) {
   }));
   points = s.price.points; started = s.run ? s.run.started : 0; $("last").textContent = s.price.last === null ? "-" : s.price.last.toFixed(2);
   $("silent").textContent = s.price.silent === null ? "" : s.price.silent < 10 ? "체결 들어오는 중" : `마지막 체결 ${s.price.silent}초 전`;
+  $("collector").hidden = !s.collector;
+  if (s.collector) { $("collector").textContent = s.collector.text; $("collector").className = "tag " + s.collector.tone; }
   draw(hoverX);
   $("rows").replaceChildren(...points.slice(-10).reverse().map(p => { const tr = el("tr"); tr.append(el("td", new Date(p[0]).toTimeString().slice(0, 8)), el("td", p[1] === null ? "체결 없음" : p[1].toFixed(2))); return tr; }));
   $("alerts").replaceChildren(...(s.alerts.length ? s.alerts.map(a => el("div", `▲ ${a.name} · ${a.at} 부터`, "v-bad")) : [el("div", "없음", "muted")]));

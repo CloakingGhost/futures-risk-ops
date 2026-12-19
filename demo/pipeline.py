@@ -269,6 +269,22 @@ _LINK = re.compile(r"<[^|<>]*\|([^<>]*)>")
 _HEAD = re.compile(r"^\*([^*]+)\*\s*")
 
 
+def collector_state(replicas: tuple[int, int] | None, run: Run | None) -> dict[str, str]:
+    """수집기 상태 글. 숫자는 쿠버네티스 표시와 같은 '준비된 대수/목표 대수'."""
+    if replicas is None:
+        return {"tone": "", "text": "수집기 상태를 읽지 못함"}
+    ready, want = replicas
+    if want == 0:
+        tone, word = "no", "꺼짐"
+    elif ready >= want:
+        tone, word = "ok", "정상"
+    elif run is not None and not run.recover_from and not run.resolved:  # 장애 중이고 아직 아무도 고치지 않았다
+        tone, word = "no", "켜지지 못함"
+    else:
+        tone, word = "warn", "켜지는 중"
+    return {"tone": tone, "text": f"수집기 {ready}/{want} · {word}"}
+
+
 def report_lines(message: str) -> list[dict[str, str]]:
     """Slack 서식 보고 → 줄 목록. kind: title·head·cause·quote·item·note. 화면은 textContent 로만 넣는다."""
     out: list[dict[str, str]] = []

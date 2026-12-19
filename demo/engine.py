@@ -16,7 +16,7 @@ from typing import Any
 
 from ops_agent.redact import redact
 
-from pipeline import (ACTION_KO, BUTTONS, EXIT_KO, REQUEST_BAD, REQUEST_DONE, REVERT_KO, SCENARIOS, PriceTrack, Run, clock_text,
+from pipeline import (ACTION_KO, BUTTONS, EXIT_KO, REQUEST_BAD, REQUEST_DONE, REVERT_KO, SCENARIOS, PriceTrack, Run, clock_text, collector_state,
                       mw_eval, past_rounds, report_lines, run_score, steps)
 
 log = logging.getLogger("demo")
@@ -40,6 +40,7 @@ class Engine:
         self.run: Run | None = None
         self.track = PriceTrack()
         self.firing: list[dict[str, Any]] = []
+        self.replicas: tuple[int, int] | None = None
         self.ok = False            # 합성 데이터라고 확인됨
         self.ok_at: datetime | None = None
         self.env = "연습 구역을 확인하는 중"
@@ -73,12 +74,13 @@ class Engine:
         if not ok:
             self.track.clear()
             self.firing = []
+            self.replicas = None
 
     def poll(self) -> None:
         """한 번 읽고 실행을 한 걸음 진행한다."""
         if not self._check_synthetic():
             return
-        price = self.world.price()
+        price, replicas = self.world.price(), self.world.replicas()
         try:
             firing = self.world.alerts()
         except Exception as error:  # noqa: BLE001 - 한 번 못 읽은 것으로 멈추지 않는다
@@ -87,6 +89,7 @@ class Engine:
         now = self.clock()
         with self.lock:
             self.track.add(now, *(price or (None, None)))
+            self.replicas = replicas
             if firing is not None:
                 self.firing = firing
             run = self.run
@@ -272,6 +275,7 @@ class Engine:
                 "price": {"points": self.track.points if shown else [],
                           "last": self.track.price if shown else None,
                           "silent": round((now - changed).total_seconds()) if shown and changed else None},
+                "collector": collector_state(self.replicas, run) if shown else None,
                 "alerts": [{"name": a["name"], "at": clock_text(a["starts_at"])} for a in self.firing] if shown else [],
                 "report": report_lines(redact(str(run.record.get("message", "")))) if record_ok else [],
                 "proposal": ({"text": ACTION_KO[run.proposal], "can_request": run.can_request, "real": run.recovery == "approve"}
