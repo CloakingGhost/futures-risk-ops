@@ -80,6 +80,14 @@ class Responder:
         self.state.prune(now)
         self._close({alert.key for alert in alerts}, now)
         new = [alert for alert in alerts if not self.state.is_seen(alert.key)]
+        if any(propose.crash_loop(alert) for alert in alerts):
+            # 같은 사고로 곧 ⑦(반복 재시작)도 울린다. 조사와 보고를 두 번 하지 않는다
+            same = [a for a in new if a.name == "PodRestartingRepeatedly" and a.labels.get("container") == "collector"]
+            if same:
+                log.info("same incident as the crash loop already being handled: alerts=PodRestartingRepeatedly")
+                self.state.mark_seen([alert.key for alert in same], now)
+                self.state.save()
+                new = [alert for alert in new if alert not in same]
         if not new:
             return
         # 조사 전에 먼저 '봤다'고 적는다: 조사 중에 응답기가 죽어도 같은 발생을 다시 조사하지 않는다
@@ -226,6 +234,7 @@ class Responder:
                 origin=checked.report.origin,
                 runbook=checked.report.runbook,
                 runbook_step=checked.report.runbook_step,
+                manual_fix=checked.report.manual_fix.model_dump(),
             )
         elif outcome.status == "limit":
             message = slack.format_notice(alerts, "limit", self.cfg.runbook_base)

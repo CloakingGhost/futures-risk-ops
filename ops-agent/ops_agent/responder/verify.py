@@ -5,6 +5,7 @@
 - 근거가 0 개가 된 원인 후보는 버린다. 후보가 0 개면 Slack 에 '근거 있는 원인 후보 없음'.
 - 공백을 줄인 quote 가 MIN_QUOTE 글자보다 짧으면 버린다('0', 'ok' 처럼 어디에나 있는 글은 근거가 아니다).
 - 근거의 source 는 도구로 정한다(모델이 적은 값을 덮어쓴다).
+- 사람이 고칠 설정(manual_fix)은 그 이름이 도구 결과에 있고 살아남은 원인 후보가 있을 때만 남긴다(없는 설정을 지어내지 않게).
 - runbook 이 이번 묶음의 알람 이름이 아니면 첫 알람 이름으로 바꾸고 표시한다.
 """
 
@@ -15,7 +16,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from ops_agent.responder.schema import SOURCE_OF_TOOL, Evidence, Hypothesis, Report
+from ops_agent.responder.schema import SOURCE_OF_TOOL, Evidence, Hypothesis, ManualFix, Report
 
 MIN_QUOTE = 6
 
@@ -86,10 +87,13 @@ def verify(report: Report, calls: list[ToolCall], alert_names: tuple[str, ...]) 
             kept_numbers.append(number)
         else:
             dropped_hypotheses += 1
+    setting = _norm(report.manual_fix.setting)
+    known = bool(kept) and len(setting) >= MIN_QUOTE and any(setting in text for text in found.values())
+    manual_fix = report.manual_fix if known and report.manual_fix.fix.strip() else ManualFix()
     corrected = report.runbook not in alert_names
     runbook = alert_names[0] if corrected else report.runbook
     return Verified(
-        report=report.model_copy(update={"hypotheses": kept, "runbook": runbook}),
+        report=report.model_copy(update={"hypotheses": kept, "runbook": runbook, "manual_fix": manual_fix}),
         dropped_evidence=dropped_evidence,
         dropped_hypotheses=dropped_hypotheses,
         runbook_corrected=corrected,

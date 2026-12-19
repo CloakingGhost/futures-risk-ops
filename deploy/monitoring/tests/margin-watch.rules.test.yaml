@@ -199,6 +199,43 @@ tests:
               summary: "collector 가 떠 있지 않다"
               description: "collector 에 준비된 파드가 2분 넘게 하나도 없다(장 시간과 상관없다). 켜져 있어야 하는데 뜨지 못하고 있다."
 
+  - name: "1-n 시작하다 죽기를 되풀이하면 바로 울린다. 잠깐 다시 뜨는 동안에도 풀리지 않고, 다른 ① 규칙과 겹치지 않는다"
+    interval: 10s
+    input_series:
+      - series: 'kube_pod_container_status_waiting_reason{namespace="margin-watch",pod="collector-x",container="collector",reason="CrashLoopBackOff",job="kube-state-metrics",instance="10.42.0.99:8080"}'
+        values: '_x60 1 _ 1+0x1 _ 1+0x40 _x60'   # 600초부터, 중간에 두 번 잠깐 다시 뜬다. 1050초쯤 사람이 고친다
+      - series: 'kube_deployment_status_replicas_available{namespace="margin-watch",deployment="collector",job="kube-state-metrics",instance="10.42.0.99:8080"}'
+        values: '1+0x57 0+0x47 1+0x60'
+      - series: 'kube_deployment_spec_replicas{namespace="margin-watch",deployment="collector",job="kube-state-metrics",instance="10.42.0.99:8080"}'
+        values: '1+0x166'
+    alert_rule_test:
+      - {eval_time: 570s, alertname: CollectorNoTradeInSession, exp_alerts: []}
+      - eval_time: 600s
+        alertname: CollectorNoTradeInSession
+        exp_alerts: &crashloop
+          - exp_labels:
+              severity: critical
+              reason: crashloop
+              namespace: margin-watch
+              container: collector
+            exp_annotations:
+              summary: "collector 가 시작하지 못하고 되풀이해 죽는다"
+              description: "collector 가 시작하다 죽기를 되풀이하거나(CrashLoopBackOff) 설정이 없어 컨테이너를 만들지 못해(CreateContainerConfigError) 시세를 받지 못한다. 다시 띄워서는 낫지 않는다. 종료 직전 로그와 환경변수를 보고 잘못된 설정을 고친다."
+      - {eval_time: 630s, alertname: CollectorNoTradeInSession, exp_alerts: *crashloop}
+      - {eval_time: 900s, alertname: CollectorNoTradeInSession, exp_alerts: *crashloop}
+      - {eval_time: 1500s, alertname: CollectorNoTradeInSession, exp_alerts: []}
+
+  - name: "1-o Secret 에 키가 없어 컨테이너를 만들지 못해도 같은 알람이 울리고, 이미지를 받는 중은 울리지 않는다"
+    interval: 10s
+    input_series:
+      - series: 'kube_pod_container_status_waiting_reason{namespace="margin-watch",pod="collector-x",container="collector",reason="CreateContainerConfigError",job="kube-state-metrics",instance="10.42.0.99:8080"}'
+        values: '_x60 1x10'
+      - series: 'kube_pod_container_status_waiting_reason{namespace="margin-watch",pod="collector-x",container="collector",reason="ContainerCreating",job="kube-state-metrics",instance="10.42.0.99:8080"}'
+        values: '1x50'
+    alert_rule_test:
+      - {eval_time: 300s, alertname: CollectorNoTradeInSession, exp_alerts: []}
+      - {eval_time: 600s, alertname: CollectorNoTradeInSession, exp_alerts: *crashloop}
+
   - name: "1-m 배포·재시작으로 잠깐(1분 30초) 비는 것과 1대로 도는 것은 울리지 않는다"
     interval: 30s
     input_series:

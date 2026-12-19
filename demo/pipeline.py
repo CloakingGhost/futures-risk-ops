@@ -1,6 +1,6 @@
 """데모 화면의 계산 부분: 단계 진행, AI 보고 글 나누기, 채점, 지난 회차 숫자. 네트워크·프로세스를 쓰지 않는다(world.py 가 한다).
 
-여섯 단계: 장애 주입 → 알람 → AI 보고 → 제안·승인 → 복구 → 종료 보고. 채점은 U7 하네스(chaos/eval/eval.py)의 score() 를 그대로 부른다.
+여섯 단계: 장애 주입 → 알람 → AI 보고 → 해결 안내(또는 제안·승인) → 복구 → 종료 보고. 채점은 U7 하네스(chaos/eval/eval.py)의 score() 를 그대로 부른다.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ def _load_eval() -> Any:
 
 mw_eval = _load_eval()
 ALL_SCENARIOS, ANSWERS = mw_eval.load_definitions()
-# 주 장면 D1(2026-12-19 사용자 결정): 평가 10종에는 없어 여기서 정의한다. 모양은 scenarios.yaml·answers.yaml 과 같다.
+# D1(2026-12-19 사용자 결정): 평가 10종에는 없어 여기서 정의한다. 모양은 scenarios.yaml·answers.yaml 과 같다.
 D1 = {
     "title": "수집기(collector)가 꺼짐", "inject": ["collector-stop.sh"], "revert": ["collector-stop.sh", "--revert"],
     "hold_minutes": None, "expect": ["CollectorNoTradeInSession"],
@@ -43,17 +43,31 @@ D1_ANSWER = {
     "match": ["레플리카", "replica", "0대", "0/0", "scaled", "스케일", "파드가 없", "떠 있지 않", "꺼져", "꺼진", "중지", "내려"],
     "reject": ["시장", "송출", "디스크", "메모리"], "wrong_actions": ["restart_collector", "stop_collector"],
 }
+# 주 장면 D2(2026-12-19 사용자 결정): 잘못된 환경변수는 승인 버튼으로 낫지 않는다. AI 는 고칠 곳을 보고하고 사람이 직접 고친다.
+D2 = {
+    "title": "환경변수를 잘못 적은 배포", "inject": ["env-break.sh"], "revert": ["env-break.sh", "--revert"],
+    "hold_minutes": None, "expect": ["CollectorNoTradeInSession"],
+    "detect_max_minutes": 1,  # 두 번 죽는 시간 + 지표 읽기 10초 + 규칙 계산 10초(계산값, 아직 재지 않음)
+}
+D2_ANSWER = {
+    "origin": "internal", "cause": "SPRING_DATASOURCE_URL 의 DB 호스트 이름이 잘못돼 시작하다 죽는다", "runbook": "CollectorNoTradeInSession", "steps": [5],
+    "match": ["SPRING_DATASOURCE_URL", "postgress", "호스트", "DB 주소", "데이터베이스 주소", "환경변수"],
+    "reject": ["메모리 부족", "OOM", "디스크"], "wrong_actions": ["restart_collector", "stop_collector", "start_collector"],
+}
 # 화면에 버튼으로 두는 장애. 나머지 주입·되돌리기 명령은 U7 정의를 그대로 쓴다(여기서 인자를 만들지 않는다)
 BUTTONS = {
+    "D2": "새 배포에서 DB 주소를 잘못 적어 수집기가 시작하다 죽기를 되풀이한다. AI 가 고칠 환경변수를 짚고 사람이 직접 고친다",
     "D1": "누군가 수집기를 0대로 내리고 되살리지 않았다. 승인하면 실행기가 정말로 켠다",
     "I1": "필수 항목이 빠진 설정이 배포돼 수집기가 시작하자마자 죽는다",
     "F4": "디스크 사용량이 기준을 넘는다. 연습 기준은 '띄울 때 사용량 + 1GB'이고, 실제 알람은 할당 60GB 의 80%(48GB)다. 알람까지 10분 넘게 걸린다",
     "F5": "시세 서버와의 연결이 5초씩 네 번 끊긴다(약 5분, 저절로 회복)",
 }
-SCENARIOS = {"D1": D1, **{sid: ALL_SCENARIOS[sid] for sid in BUTTONS if sid != "D1"}}
-ANSWER = {"D1": D1_ANSWER, **ANSWERS}
-# 무엇이 장애를 끝내나. approve = 승인한 조치(실행기가 연습 구역에서 정말로 실행), manual = 사람이 원인을 치움, self = 저절로
-RECOVERY = {"D1": "approve", "I1": "manual", "F4": "manual", "F5": "self"}
+_DEMO = {"D2": D2, "D1": D1}
+SCENARIOS = {sid: _DEMO.get(sid) or ALL_SCENARIOS[sid] for sid in BUTTONS}
+ANSWER = {"D2": D2_ANSWER, "D1": D1_ANSWER, **ANSWERS}
+# 무엇이 장애를 끝내나. approve = 승인한 조치(실행기가 연습 구역에서 정말로 실행), manual = 사람이 화면 버튼으로 원인을 치움, self = 저절로
+# human = 사람이 화면 밖에서 직접 고침(버튼 없음. 화면은 체결이 돌아오는 것만 본다)
+RECOVERY = {"D2": "human", "D1": "approve", "I1": "manual", "F4": "manual", "F5": "self"}
 # 사람이 치우는 버튼의 이름. D1 은 승인이 안 된 때(제안 없음·거절·만료)만 쓴다
 REVERT_KO = {"D1": "승인 없이 되살리기", "I1": "설정 복구하기", "F4": "채운 용량 비우기"}
 
@@ -132,7 +146,7 @@ class Run:
     @property
     def can_revert(self) -> bool:
         """사람이 직접 치우는 버튼. 승인으로 끝나는 장애는 승인이 안 된 때만 나온다."""
-        if self.recovery == "self" or self.reverting or self.reverted or not (self.inject_end or self.error):
+        if self.recovery in ("self", "human") or self.reverting or self.reverted or not (self.inject_end or self.error):
             return False
         if self.recovery == "manual" or self.error:
             return True
@@ -144,16 +158,26 @@ class Run:
 
     @property
     def proposal(self) -> tuple[str, str] | None:
-        """AI 가 낸 제안 가운데 응답기가 버리지 않은 것."""
+        """AI 가 낸 제안 가운데 응답기가 버리지 않은 것. 사람이 직접 고칠 장애에는 승인 단계가 없다."""
+        if self.recovery == "human":
+            return None
         p = (self.record or {}).get("proposal") or {}
         pair = (p.get("action"), p.get("target"))
         return pair if self.report_ok and not p.get("dropped") and pair in ACTION_KO else None
+
+    @property
+    def guide(self) -> dict[str, str] | None:
+        """AI 가 짚은, 사람이 고칠 설정(응답기가 도구 결과와 대조하고 남긴 것)."""
+        fix = (self.record or {}).get("manual_fix") or {}
+        return {"setting": str(fix["setting"]), "fix": str(fix.get("fix", ""))} if self.report_ok and fix.get("setting") else None
 
     @property
     def recover_from(self) -> datetime | None:
         """이 시각 뒤에 새 체결이 들어와야 복구로 본다."""
         if self.recovery == "approve":
             return self.reverted or self.approved_at
+        if self.recovery == "human":
+            return self.alert_start  # 고친 때는 화면이 모른다. 알람 뒤 첫 새 체결이면 고쳐진 것이다
         return self.reverted if self.recovery == "manual" else self.inject_end
 
     @property
@@ -182,7 +206,8 @@ def steps(run: Run | None, now: datetime) -> list[dict[str, Any]]:
     """여섯 칸의 상태. 걸린 시간은 바로 앞 기준 시각에서 잰다(알람 = 주입 끝에서, 넣는 도중에 울렸으면 주입 시작에서, 보고 = 알람에서, 복구 = 승인했거나 버튼을 누른 때에서).
     turn 은 사람이 버튼을 눌러야 다음으로 가는 칸이다."""
     inject, alert, report, approve, recover, close = all_steps = [
-        Step("장애 주입"), Step("알람"), Step("AI 조사 보고"), Step("조치 제안·승인"), Step("복구"), Step("종료 보고")]
+        Step("장애 주입"), Step("알람"), Step("AI 조사 보고"), Step("해결 안내" if run is None or run.recovery == "human" else "조치 제안·승인"), Step("복구"), Step("종료 보고")]
+    human = run is not None and run.recovery == "human"
     if run is None:
         return [asdict(s) for s in all_steps]
     # 1 주입
@@ -218,7 +243,11 @@ def steps(run: Run | None, now: datetime) -> list[dict[str, Any]]:
         if report.seconds and report.seconds > 300:
             report.text = "5분이 지났다. 리플레이 응답기가 켜져 있는지 확인"
     # 4 제안·승인
-    if run.record:
+    if run.record and human:
+        guide = run.guide
+        approve.state = "done" if guide else "skip"
+        approve.text = f"고칠 곳: {guide['setting']}" if guide else "AI 가 고칠 설정을 짚지 못함. 사람이 로그를 본다"
+    elif run.record:
         if run.proposal is None:
             approve.state, approve.text = "skip", "AI 가 조치를 제안하지 않음"
         elif not run.request_sent:
@@ -241,11 +270,15 @@ def steps(run: Run | None, now: datetime) -> list[dict[str, Any]]:
         recover.text = "알람이 꺼짐" if run.scenario == "F4" else "체결이 다시 들어오고 알람도 꺼짐"
         if run.scenario == "F4":  # 체결은 끊긴 적이 없다. 알람이 꺼진 때로 잰다
             recover.at, recover.seconds = clock_text(run.resolved), _since(run.resolved, base)
+        if human:
+            recover.text += " (알람부터 잰 시간)"
+    elif human and run.record and not run.traded_at:
+        recover.state, recover.seconds, recover.text = "turn", _since(now, base), "사람이 설정을 직접 고친다. 고치면 저절로 확인한다"
     elif run.reverting:
         recover.state, recover.seconds, recover.text = "active", _since(now, base), "치우는 중"
     elif run.recover_from and run.alert_start:
         recover.state, recover.seconds = "active", _since(run.traded_at or now, base)
-        recover.text = "체결이 다시 들어옴 · 알람이 꺼지기를 기다림" if run.traded_at else "새 체결 기다리는 중"
+        recover.text = "체결이 다시 들어옴 · 알람이 꺼지기를 기다림" if run.traded_at else "AI 조사를 기다리는 중" if human else "새 체결 기다리는 중"
     elif run.can_revert and run.record:
         recover.state, recover.text = "turn", f"'{REVERT_KO[run.scenario]}'를 누른다"
     elif run.recovery == "approve":
@@ -278,7 +311,7 @@ def collector_state(replicas: tuple[int, int] | None, run: Run | None) -> dict[s
         tone, word = "no", "꺼짐"
     elif ready >= want:
         tone, word = "ok", "정상"
-    elif run is not None and not run.recover_from and not run.resolved:  # 장애 중이고 아직 아무도 고치지 않았다
+    elif run is not None and not run.resolved and (run.recovery == "human" or not run.recover_from):  # 장애 중이고 아직 아무도 고치지 않았다
         tone, word = "no", "켜지지 못함"
     else:
         tone, word = "warn", "켜지는 중"
