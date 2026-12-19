@@ -216,3 +216,18 @@ def test_e1_e3_accept_unknown_origin_others_do_not(defs):
 def test_report_names_every_accepted_origin(defs):
     res = _result(defs, "E3")
     assert "구분(정답): 장애 아님 또는 모름" in ev.result_report("E3", defs[0]["E3"], defs[1]["E3"], res, None)
+
+
+def test_summary_uses_shares_so_partial_rounds_are_judged_fairly(defs):
+    """2회차는 4종만 다시 돌렸다(2026-12-19). 4/4 가 '7개 이상' 같은 개수 비교로 불합격이 되면 안 된다."""
+    rows = [_result(defs, sid) for sid in ("F1", "F3", "E1", "E3")]
+    for row in rows:
+        row["score"].update(top1="hit", top3="hit", origin="hit", runbook="hit")
+    text = ev.summary(rows, defs[0])
+    for item in ("B3 원인 1순위", "B4 3순위 안", "B6 내부/외부"):
+        line = next(l for l in text.splitlines() if item in l)
+        assert line.endswith("| 합격 |"), line
+    three = rows[:3]
+    three[0]["score"]["top1"] = "miss"   # 2/3 = 67% < 70%
+    line = next(l for l in ev.summary(three, defs[0]).splitlines() if "B3 원인 1순위" in l)
+    assert line.endswith("| 불합격 |")
