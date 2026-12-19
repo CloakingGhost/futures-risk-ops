@@ -176,7 +176,7 @@ class Engine:
                 raise Refused("장애를 넣는 중이라 끝난 뒤에 되돌린다")
             if run.reverting or run.reverted:
                 raise Refused("이미 되돌렸다")
-            run.reverting, run.revert_error = True, ""
+            run.reverting, run.revert_error, run.revert_start = True, "", self.clock()
 
         def job() -> None:
             code, out = self._chaos(list(SCENARIOS[run.scenario]["revert"]))
@@ -241,7 +241,7 @@ class Engine:
                 "blocked": self.blocked(),
                 "scenarios": [{"id": sid, "title": SCENARIOS[sid]["title"], "text": text} for sid, text in BUTTONS.items()],
                 "run": None if run is None else {
-                    "scenario": run.scenario, "can_revert": bool(run.inject_end or run.error) and bool(
+                    "scenario": run.scenario, "started": int(run.inject_start.timestamp() * 1000), "can_revert": bool(run.inject_end or run.error) and bool(
                         SCENARIOS[run.scenario].get("revert")) and not run.reverting and not run.reverted,
                     "request_id": run.request_id},
                 "steps": steps(run if shown or (run and run.error) else None, now),

@@ -81,6 +81,7 @@ class Run:
     request_id: str = ""
     request_state: str = ""
     request_reason: str = ""
+    revert_start: datetime | None = None  # 사람이 되돌리기를 누른 때
     reverting: bool = False
     reverted: datetime | None = None
     revert_error: str = ""
@@ -130,7 +131,8 @@ def _since(end: datetime | None, start: datetime | None) -> float | None:
 
 
 def steps(run: Run | None, now: datetime) -> list[dict[str, Any]]:
-    """여섯 칸의 상태. 걸린 시간은 바로 앞 기준 시각에서 잰다(알람 = 주입 끝에서, 넣는 도중에 울렸으면 주입 시작에서, 보고 = 알람에서, 복구 = 되돌리기에서)."""
+    """여섯 칸의 상태. 걸린 시간은 바로 앞 기준 시각에서 잰다(알람 = 주입 끝에서, 넣는 도중에 울렸으면 주입 시작에서, 보고 = 알람에서, 복구 = 되돌리기를 누른 때에서).
+    turn 은 사람이 버튼을 눌러야 다음으로 가는 칸이다."""
     inject, alert, report, approve, recover, grade = all_steps = [
         Step("장애 주입"), Step("알람"), Step("AI 조사 보고"), Step("조치 제안·승인"), Step("복구"), Step("평가 점수")]
     if run is None:
@@ -172,7 +174,7 @@ def steps(run: Run | None, now: datetime) -> list[dict[str, Any]]:
         if run.proposal is None:
             approve.state, approve.text = "skip", "AI 가 조치를 제안하지 않음"
         elif not run.request_sent:
-            approve.state, approve.text = "active", f"제안: {ACTION_KO[run.proposal]}"
+            approve.state, approve.text = "turn", f"제안: {ACTION_KO[run.proposal]}. 'Slack 으로 승인 요청'을 누른다"
         else:
             approve.at = clock_text(run.request_sent)
             approve.text = REQUEST_KO.get(run.request_state, "실행기가 요청을 받는 중")
@@ -185,12 +187,12 @@ def steps(run: Run | None, now: datetime) -> list[dict[str, Any]]:
         recover.state, recover.text = "fail", run.revert_error
     elif run.resolved:
         recover.state, recover.at, recover.text = "done", clock_text(run.resolved), "체결이 다시 들어옴"
-        recover.seconds = _since(run.resolved, run.recover_from)
+        recover.seconds = _since(run.resolved, run.revert_start or run.recover_from)
     elif run.reverting or run.reverted:
-        recover.state, recover.seconds = "active", _since(now, run.reverted)
+        recover.state, recover.seconds = "active", _since(now, run.revert_start)
         recover.text = "되돌리는 중" if run.reverting else "새 체결 기다리는 중"
     elif run.needs_revert and run.record:
-        recover.state, recover.text = "active", "사람이 '장애 되돌리기'를 누르면 시작"
+        recover.state, recover.text = "turn", "위의 '장애 되돌리기'를 누른다"
     elif not run.needs_revert:
         recover.text = "저절로 회복되는 장애"
     # 6 점수

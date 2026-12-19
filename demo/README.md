@@ -45,6 +45,10 @@ kubectl --context k3d-margin-watch -n monitoring port-forward svc/kube-prometheu
 ./demo/run.sh
 ```
 
+- `check-isolation.sh` 는 띄운 직후 'no replay collector metrics' 로 실패한다. Prometheus 가 새 대상을 읽기까지 1~2분 걸린다. 통과한 뒤에 장애를 넣는다.
+- I1 뒤의 `--after` 에서는 `TargetDown` 이 실패로 나올 수 있다. 죽어 있던 연습 collector 를 본 기본 알람이고 Slack 으로 가지 않는다(수신자 `null`).
+- Grafana 는 로그인이 필요하다. 녹화 전에 로그인해 둔다.
+
 합성 파일은 60분짜리다. 끝나면 체결이 멈춰 다른 알람이 울리므로 띄운 뒤 바로 시작한다.
 
 ## 3분 녹화 순서
@@ -59,7 +63,7 @@ kubectl --context k3d-margin-watch -n monitoring port-forward svc/kube-prometheu
 | 2:15~2:35 | [장애 되돌리기] → 가격 선이 다시 이어짐 |
 | 2:35~3:00 | 이번 점수, 지난 회차 표 |
 
-I1 은 U7 1회차에서 주입부터 알람까지 152초, 알람부터 보고까지 47.5초였다(한 번 잰 값). 다시 찍으려면 알람 ⑦ 이 꺼질 때까지 최대 30분을 기다린다.
+I1 에서 주입부터 알람까지 138초, 알람부터 보고까지 64초, 되돌리기를 누른 뒤 새 체결까지 약 7초였다(2026-12-19 리허설 한 번. U7 1회차는 152초·47.5초). 다시 찍으려면 알람 ⑦ 이 꺼질 때까지 최대 30분을 기다린다.
 
 ## 끝내기
 

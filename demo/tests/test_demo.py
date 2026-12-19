@@ -58,7 +58,7 @@ def test_six_steps_fill_in_order():
     advance(clock, engine, 12)
     assert states(engine)[:3] == ["done", "done", "active"]
     advance(clock, engine, 9)
-    assert states(engine) == ["done", "done", "done", "active", "active", "done"]
+    assert states(engine) == ["done", "done", "done", "turn", "turn", "done"]
     shot = engine.snapshot()
     assert shot["proposal"] == {"text": "collector 멈춤", "can_request": True}
     assert shot["steps"][1]["seconds"] == 8
@@ -70,11 +70,13 @@ def test_six_steps_fill_in_order():
     assert "승인 기다림" in engine.snapshot()["steps"][3]["text"]
     advance(clock, engine, 6)
     assert states(engine)[3] == "done"
-    assert states(engine)[4] == "active"          # 승인만으로는 복구되지 않는다(시험 요청)
+    assert states(engine)[4] == "turn"            # 승인만으로는 복구되지 않는다(시험 요청)
     engine.revert()
     advance(clock, engine, 12)
     assert states(engine) == ["done"] * 6
     assert engine.run.resolved > engine.run.reverted
+    waited = (engine.run.resolved - engine.run.revert_start).total_seconds()
+    assert engine.snapshot()["steps"][4]["seconds"] == waited      # 버튼을 누른 때부터 잰다
 
 
 def test_price_line_breaks_while_collector_is_down():
