@@ -185,6 +185,11 @@ class Responder:
                 dropped_hypotheses=checked.dropped_hypotheses,
                 runbook_corrected=checked.runbook_corrected,
                 hypotheses=len(checked.report.hypotheses),
+                # U7 평가 하네스가 채점에 쓴다. 저장소 밖 기록에만 남는다
+                causes=[h.cause for h in checked.report.hypotheses],
+                origin=checked.report.origin,
+                runbook=checked.report.runbook,
+                runbook_step=checked.report.runbook_step,
             )
         elif outcome.status == "limit":
             message = slack.format_notice(alerts, "limit", self.cfg.runbook_base)

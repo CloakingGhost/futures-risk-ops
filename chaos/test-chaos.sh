@@ -10,8 +10,9 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 OPEN=2026-12-15T10:00:00     # 화요일 주간장
 CLOSED=2026-12-15T16:30:00   # 화요일 주간장 마감 뒤, 야간장 전
 INJECT=("pod-kill.sh --times 2 --gap 1" "db-exhaust.sh --minutes 2" "net-latency.sh --ms 800" "disk-fill.sh --gb 2" \
-        "ws-kill.sh --times 2 --gap 1 --down 1" "replay-burst.sh --speed 10")
-writes() { grep -E ' (apply|exec|delete|create|patch|scale|set|annotate|label) ' "$FAKE_LOG" || true; }
+        "ws-kill.sh --times 2 --gap 1 --down 1" "replay-burst.sh --speed 10" \
+        "feed-pause.sh" "ws-down.sh" "config-break.sh")
+writes() { grep -E ' (apply|exec|delete|create|patch|scale|set|annotate|label|rollout) ' "$FAKE_LOG" || true; }
 
 echo "== session_open.py follows the real calendar"
 py() { uv run --frozen --quiet --project ops-agent python chaos/session_open.py "$@" >/dev/null 2>&1; }
@@ -78,6 +79,42 @@ bash chaos/replay-burst.sh --speed '1;rm' >/dev/null 2>&1 && fail "replay-burst 
 bash chaos/db-exhaust.sh --minutes 60 >/dev/null 2>&1 && fail "db-exhaust accepted 60 minutes"
 : > "$FAKE_LOG"; FAKE_NS_MISSING=1 CHAOS_NOW=$CLOSED bash chaos/net-latency.sh >/dev/null 2>&1 && fail "ran without the replay namespace"
 [ -z "$(writes)" ] || fail "wrote without the replay namespace"
+
+echo "== market hours: allowed only when the real collector is stopped (2026-12-18 user decision)"
+: > "$FAKE_LOG"; rc=0
+FAKE_REAL_COLLECTOR=0 FAKE_REAL_PODS=1 CHAOS_NOW=$OPEN bash chaos/feed-pause.sh >/dev/null 2>&1 || rc=$?
+[ "$rc" = 3 ] || fail "replicas 0 but a pod still running must exit 3, got $rc"
+rc=0; FAKE_REAL_COLLECTOR=1 FAKE_REAL_PODS=0 CHAOS_NOW=$OPEN bash chaos/feed-pause.sh >/dev/null 2>&1 || rc=$?
+[ "$rc" = 3 ] || fail "replicas 1 must exit 3, got $rc"
+[ -z "$(writes)" ] || fail "wrote in market hours with the real collector up"
+FAKE_REAL_COLLECTOR=0 FAKE_REAL_PODS=0 CHAOS_NOW=$OPEN bash chaos/feed-pause.sh > "$tmp/open" 2>&1 || { cat "$tmp/open"; fail "real collector stopped: injection must be allowed"; }
+grep -q 'real collector is stopped' "$tmp/open" || fail "must say why it injects in market hours"
+grep -q 'kubectl --context k3d-margin-watch -n margin-watch get deployment collector' "$FAKE_LOG" || fail "must read the real collector"
+if writes | grep -v -- '--context k3d-margin-watch -n margin-watch-replay '; then fail "wrote outside the replay namespace"; fi
+rm -f "$CHAOS_STATE_DIR/chaos-log.tsv"
+
+echo "== new faults (U7)"
+: > "$FAKE_LOG"; CHAOS_NOW=$CLOSED bash chaos/feed-pause.sh >/dev/null 2>&1
+grep -q 'POST /replay/pause' "$FAKE_LOG" || fail "feed-pause must pause the replayer"
+: > "$FAKE_LOG"; CHAOS_NOW=$OPEN bash chaos/feed-pause.sh --revert >/dev/null 2>&1
+grep -q 'POST /replay/resume' "$FAKE_LOG" || fail "feed-pause revert must resume"
+: > "$FAKE_LOG"; CHAOS_NOW=$CLOSED bash chaos/ws-down.sh >/dev/null 2>&1
+grep -q 'toxic add -t reset_peer --toxicName chaos-down -a timeout=0 ws' "$FAKE_LOG" || fail "ws-down adds a reset toxic"
+grep -q 'toxic remove' "$FAKE_LOG" && fail "ws-down must leave the toxic until --revert"
+: > "$FAKE_LOG"; CHAOS_NOW=$CLOSED bash chaos/ws-down.sh --revert >/dev/null 2>&1
+grep -q 'toxic remove --toxicName chaos-down ws' "$FAKE_LOG" || fail "ws-down revert"
+: > "$FAKE_LOG"; CHAOS_NOW=$CLOSED bash chaos/config-break.sh >/dev/null 2>&1
+grep -q 'create configmap collector-session-calendar --from-file=session-calendar.yaml=' "$FAKE_LOG" || fail "config-break must replace the calendar"
+grep -q 'rollout restart deployment/collector' "$FAKE_LOG" || fail "config-break must restart the collector"
+: > "$FAKE_LOG"; REPLAY_TODAY=2026-12-15 CHAOS_NOW=$OPEN bash chaos/config-break.sh --revert >/dev/null 2>&1
+grep -q 'create configmap collector-session-calendar' "$FAKE_LOG" || fail "config-break revert must restore the calendar"
+: > "$FAKE_LOG"; CHAOS_NOW=$CLOSED bash chaos/db-exhaust.sh --minutes 1 > "$tmp/db" 2>&1
+grep -qi 'chaos-' "$tmp/db" && fail "db-exhaust pod names must not say chaos"
+: > "$FAKE_LOG"; bash chaos/db-exhaust.sh --revert >/dev/null 2>&1
+grep -q 'delete pod -l margin-watch/chaos=db-exhaust' "$FAKE_LOG" || fail "db-exhaust revert by label"
+: > "$FAKE_LOG"; bash chaos/disk-fill.sh --revert >/dev/null 2>&1
+grep -q 'delete pod -l margin-watch/chaos=disk-fill' "$FAKE_LOG" || fail "disk-fill revert by label"
+rm -f "$CHAOS_STATE_DIR/chaos-log.tsv"
 
 echo "== scripts call kubectl only through deploy/replay/lib.sh"
 for f in chaos/*.sh; do

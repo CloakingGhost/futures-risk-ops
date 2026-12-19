@@ -4,7 +4,7 @@
 #   2. 실데이터 값으로 렌더한 collector 는 이 PR 전과 같다(origin/main 의 차트와 비교, 없으면 구조만 확인)
 #   3. 스크립트는 kubectl·helm 을 직접 부르지 않고 lib.sh 의 rkc/ckc/rokc_real/rhelm 으로만 부른다. ckc 는 읽기와 네임스페이스 자체만
 #   4. 실제 시세 파일이 저장소에 없다(*.csv.gz, local-data/)
-#   5. test-replay.sh(가짜 kubectl·helm)
+#   5. test-replay.sh(가짜 kubectl·helm), test-stitch.sh(합성 파일 잇기)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 D=deploy/replay
@@ -63,5 +63,6 @@ if git ls-files | grep -E '\.csv\.gz$|^local-data/'; then fail "replay data file
 
 echo "== scripts tests (test-rules.sh 는 deploy/monitoring/check.sh 가 부른다)"
 bash $D/test-replay.sh </dev/null
+bash $D/test-stitch.sh </dev/null
 
 echo "OK: deploy/replay"

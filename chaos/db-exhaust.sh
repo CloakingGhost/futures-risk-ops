@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # F2 DB 연결 풀 고갈 → 기대 알람 ReplayDbConnectionsHigh(⑥, job=risk. collector 쓰기도 막혀 job=collector 와 ReplayCollectorIngestLatencyP95High(②)도 울 수 있다).
-# 파드 chaos-db-lock 이 tick_trade 를 ACCESS EXCLUSIVE 로 잠그고, 파드 chaos-load 가 risk /api/risk/basis 를 동시에 20개씩 계속 부른다.
+# 잠금 파드(이름 report-batch-xxxx)가 tick_trade 를 ACCESS EXCLUSIVE 로 잠그고, 부하 파드(api-client-xxxx)가 risk /api/risk/basis 를 동시에 20개씩 계속 부른다.
+# 이름은 실제 있을 법한 것으로 한다(U7 M2: AI 가 이름만 보고 원인을 맞히지 않게). 되돌리기는 라벨 margin-watch/chaos=db-exhaust 로 찾는다.
 # PC 에 셸을 남기지 않으려고 둘 다 파드로 띄우고 activeDeadlineSeconds 로 스스로 끝난다. 되돌리기 = 두 파드 삭제(잠금이 풀린다).
 #   ./chaos/db-exhaust.sh [--minutes 10] [--dry-run]     ./chaos/db-exhaust.sh --revert
 set -euo pipefail
@@ -17,24 +18,25 @@ done
 [[ "$minutes" =~ ^[0-9]+$ ]] && [ "$minutes" -ge 1 ] && [ "$minutes" -le 30 ] || die "--minutes 1-30"
 require_replay_up
 if [ "$REVERT" = 1 ]; then
-    run rkc delete pod chaos-db-lock chaos-load --ignore-not-found --wait=false
+    run rkc delete pod -l margin-watch/chaos=db-exhaust --ignore-not-found --wait=false
     note revert "lock and load pods deleted"
     exit 0
 fi
 require_market_closed
 secs=$((minutes * 60))
+suffix=$(printf '%04x' $((RANDOM)))
 manifest() {
 cat <<YAML
 apiVersion: v1
 kind: Pod
 metadata:
-  name: chaos-db-lock
+  name: report-batch-$suffix
   labels: { app.kubernetes.io/part-of: margin-watch-replay, margin-watch/chaos: db-exhaust }
 spec:
   restartPolicy: Never
   activeDeadlineSeconds: $((secs + 60))
   containers:
-    - name: lock
+    - name: main
       image: postgres:16
       imagePullPolicy: IfNotPresent
       env:
@@ -47,13 +49,13 @@ spec:
 apiVersion: v1
 kind: Pod
 metadata:
-  name: chaos-load
+  name: api-client-$suffix
   labels: { app.kubernetes.io/part-of: margin-watch-replay, margin-watch/chaos: db-exhaust }
 spec:
   restartPolicy: Never
   activeDeadlineSeconds: $((secs + 60))
   containers:
-    - name: load
+    - name: main
       image: futures-risk-ops-replayer:local
       imagePullPolicy: Never
       command: ["bash", "-c"]
@@ -74,7 +76,7 @@ YAML
 }
 note inject "tick_trade locked for ${minutes}m, 20 concurrent risk requests"
 if [ "$DRY" = 1 ]; then
-    echo "+ rkc apply -f - <<(pods chaos-db-lock, chaos-load; ${secs}s)"
+    echo "+ rkc apply -f - <<(pods report-batch-$suffix, api-client-$suffix; ${secs}s)"
 else
     manifest | rkc apply -f -
 fi

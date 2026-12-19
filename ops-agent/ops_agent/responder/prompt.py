@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import math
+import re
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from ops_agent.common import CONTROL_CHARS, KST, MAX_MINUTES
 from ops_agent.responder.poll import Alert
@@ -19,6 +21,28 @@ HINTS: dict[str, str] = {
     "PodRestartingRepeatedly": "지표 prom_query pod_restarts → 해당 앱 로그 loki_search → k8s_describe·k8s_logs(previous=true)·k8s_events, 이미지 태그로 배포 연관(k8s_get)",
     "CollectorDailyCloseStale": "일봉 성공 시각 질문은 없다(not_checked 에 적는다) → 로그 loki_search app=collector contains=daily → k8s_get pods collector",
 }
+
+
+RUNBOOK_DIR = Path(__file__).resolve().parents[3] / "docs" / "runbooks"
+STEP_CHARS = 400  # 런북 한 단계가 잘리지 않게(1회차에서 ①-3·⑦-3 이 160자에서 잘렸다, 2026-12-18 Q5). 시험이 모든 단계가 들어가는지 본다
+_STEP = re.compile(r"^(\d)\.\s+(.*)")
+
+
+def runbook_steps(name: str, directory: Path = RUNBOOK_DIR) -> list[str]:
+    """런북 '## 조치' 절의 번호 목록(번호. 첫 STEP_CHARS 자). 파일이 없으면 빈 목록(U7 M3: runbook_step 을 고르게)."""
+    try:
+        text = (directory / f"{name}.md").read_text(encoding="utf-8")
+    except OSError:
+        return []
+    steps, inside = [], False
+    for line in text.splitlines():
+        if line.startswith("## "):
+            inside = line.strip() == "## 조치"
+            continue
+        match = _STEP.match(line) if inside else None
+        if match:
+            steps.append(f"{match.group(1)}. {_clean(match.group(2))[:STEP_CHARS]}")
+    return steps
 
 
 def _clean(text: str) -> str:
@@ -42,8 +66,9 @@ def build(alerts: tuple[Alert, ...], now: datetime, lookback_minutes: int, *, re
     if replay:
         lines[1:1] = [
             "",
-            "이번 조사는 리플레이 연습 환경이다: 네임스페이스 margin-watch-replay 에 저장된 체결을 다시 흘리고 일부러 장애를 넣었다. "
-            "도구는 이 네임스페이스만 본다. 실데이터 환경(margin-watch)은 이 조사와 무관하다. 알람 이름은 Replay 접두어를 뗀 이름이다.",
+            "이번 조사는 리플레이 연습 환경이다: 네임스페이스 margin-watch-replay 에 저장된 체결을 다시 흘린다. 실제 운영과 같은 기준으로 조사한다. "
+            "도구는 이 네임스페이스만 본다. 실데이터 환경(margin-watch)은 이 조사와 무관하다. 알람 이름은 Replay 접두어를 뗀 이름이다. "
+            "체결을 보내는 쪽(KIS 서버 역할)과 회선 쪽은 도구로 볼 수 없다.",
         ]
     for alert in alerts:
         lines.append(
@@ -68,8 +93,16 @@ def build(alerts: tuple[Alert, ...], now: datetime, lookback_minutes: int, *, re
         "8. 답은 정해진 JSON 스키마로만 내고, 글은 한국어로 짧게 쓴다. 매수·매도 같은 투자 조언은 쓰지 않는다.",
         "9. proposed_action 은 런북의 조치가 지금 필요하다는 근거가 있을 때만 고른다. 고를 수 있는 것: "
         "restart_collector(CollectorNoTradeInSession 이고 수집이 멈춘 근거), restart_risk(DbConnectionsHigh 이고 risk 연결이 원인인 근거), "
-        "stop_collector(PodRestartingRepeatedly 가 collector 이고 되풀이해 죽는 근거). 그 밖에는 none. "
+        "stop_collector(PodRestartingRepeatedly 가 collector 이고 지금도 스스로 뜨지 못하는 근거: 컨테이너가 Running 이 아님·CrashLoopBackOff, "
+        "또는 시작 60초 안에 다시 죽음. 알람은 마지막 재시작 뒤 30분 동안 울리므로 알람만으로는 근거가 아니다. 다시 떠서 체결을 받고 있으면 none). 그 밖에는 none. "
         "hypothesis 에는 그 근거가 있는 원인 후보 번호(1부터)를 적는다. 근거가 없거나 이미 회복됐으면 none, hypothesis=0. "
         "응답기와 실행기가 다시 거르고, 실행은 사람이 승인할 때만 한다.",
+        "10. origin 은 1순위 원인이 어디에 있는지다: internal(이 서비스·PC·클러스터 안), external(PC 밖의 고장: KIS 서버·인터넷 회선), "
+        "not_incident(장애가 아님: 시장 매매가 멈춘 정상 공백 등), unknown(근거로 가릴 수 없음, 예: KIS 송출 멈춤과 시장 정지처럼 지표가 같을 때).",
+        "11. runbook_step 은 아래 '런북 조치' 중 지금 사람이 할 일의 번호다. 가릴 수 없으면 0.",
     ]
+    for name in dict.fromkeys(a.name for a in alerts):
+        steps = runbook_steps(name)
+        if steps:
+            lines += ["", f"## 런북 조치: {name}", *steps]
     return "\n".join(lines)

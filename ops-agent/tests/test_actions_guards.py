@@ -130,3 +130,21 @@ def test_guard_runs_in_the_executor_with_the_audit_history(tmp_path):
     second = world.propose()
     outcome = world.daemon.approve(second.id, world.slack_click(second.id))
     assert outcome.reason == "guard:risk_interval"
+
+
+def test_stop_in_session_is_refused_while_the_collector_receives_again():
+    """2026-12-18 Q5: 알람 ⑦ 은 마지막 재시작 뒤 30분 울린다. 다시 떠서 받고 있으면(F1) 멈추지 않는다."""
+    receiving = _open(MONDAY_10, collector_restart_alert=True, last_trade_age_seconds=30.0)
+    assert guards.check(_request("stop", "collector", MONDAY_10), MONDAY_10, receiving, [], ENABLED) == \
+        "guard:collector_receiving"
+    edge = _open(MONDAY_10, collector_restart_alert=True, last_trade_age_seconds=guards.STOP_RECEIVING_SECONDS - 0.1)
+    assert guards.check(_request("stop", "collector", MONDAY_10), MONDAY_10, edge, [], ENABLED) == \
+        "guard:collector_receiving"
+    crashing = _open(MONDAY_10, collector_restart_alert=True, last_trade_age_seconds=guards.STOP_RECEIVING_SECONDS)
+    assert guards.check(_request("stop", "collector", MONDAY_10), MONDAY_10, crashing, [], ENABLED) is None
+    unknown = _open(MONDAY_10, collector_restart_alert=True, last_trade_age_seconds=None)
+    assert guards.check(_request("stop", "collector", MONDAY_10), MONDAY_10, unknown, [], ENABLED) == \
+        "guard:facts_unavailable"
+    # 장 밖에서는 체결이 없으니 따지지 않는다(지금처럼)
+    assert guards.check(_request("stop", "collector", SAT_11), SAT_11,
+                        closed_market(SAT_11, last_trade_age_seconds=5.0), [], ENABLED) is None

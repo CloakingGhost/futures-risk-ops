@@ -99,6 +99,8 @@ jobs:
         run: bash ops-agent/check.sh
       - name: chaos/test-chaos.sh (fault injection guards, fake kubectl, uses the ops-agent uv env)
         run: bash chaos/test-chaos.sh
+      - name: chaos/eval/test-eval.sh (U7 evaluation harness, synthetic values)
+        run: bash chaos/eval/test-eval.sh
 
   scripts:
     runs-on: ubuntu-24.04

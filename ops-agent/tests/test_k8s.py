@@ -268,3 +268,38 @@ async def test_tools_refuse_writes_secrets_and_other_namespaces(tool, arguments)
         else:
             assert result.is_error, f"accepted: {tool} {arguments}"
     assert fake.calls == []
+
+
+# U7 M2: 리플레이 연습에서는 바깥 세계(KIS 서버 역할 리플레이어, 회선 역할 Toxiproxy)와 장애 주입 라벨을 숨긴다(합성 자료)
+def _named(name: str) -> dict:
+    return {**POD, "metadata": {**POD["metadata"], "name": name}}
+
+
+def _events(*names: str) -> dict:
+    return {"items": [{"metadata": {"creationTimestamp": "2026-12-02T00:59:00Z"}, "lastTimestamp": "2026-12-02T00:59:00Z",
+                       "type": "Normal", "reason": "Created", "involvedObject": {"kind": "Pod", "name": n},
+                       "message": f"Created container in {n}"} for n in names]}
+
+
+def test_replay_hides_outside_workloads_and_drill_labels(monkeypatch):
+    monkeypatch.setattr(kube, "READ_NAMESPACE", kube.REPLAY_NAMESPACE)
+    pods = {"items": [_named("collector-fake-1"), _named("replayer-fake-1"), _named("toxiproxy-fake-1"),
+                      _named("report-batch-0a1b")]}
+    names = [item["name"] for item in k8s.get("pods", runner=FakeKubectl(pods))["items"]]
+    assert names == ["collector-fake-1", "report-batch-0a1b"]
+    with pytest.raises(common.InputError):
+        k8s.logs("replayer-fake-1", runner=FakeKubectl("x"))
+    with pytest.raises(common.InputError):
+        k8s.describe("deployments", "toxiproxy", runner=FakeKubectl("x"))
+    described = k8s.describe("pods", "report-batch-0a1b",
+                             runner=FakeKubectl("Name: report-batch-0a1b\nLabels: margin-watch/chaos=db-exhaust\nStatus: Running"))
+    assert not any("margin-watch/chaos" in line for line in described["untrusted_text"])
+    events = k8s.events(60, now=NOW, runner=FakeKubectl(_events("replayer-fake-1", "collector-fake-1")))
+    assert len(events["untrusted_text"]) == 1 and "collector-fake-1" in events["untrusted_text"][0]
+
+
+def test_real_namespace_hides_nothing():
+    pods = {"items": [_named("collector-fake-1"), _named("replayer-fake-1")]}
+    assert len(k8s.get("pods", runner=FakeKubectl(pods))["items"]) == 2
+    text = k8s.describe("pods", "replayer-fake-1", runner=FakeKubectl("Labels: margin-watch/chaos=x"))["untrusted_text"]
+    assert any("margin-watch/chaos" in line for line in text)

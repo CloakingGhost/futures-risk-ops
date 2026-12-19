@@ -37,6 +37,10 @@ def in_quiet_window(now: datetime, windows: tuple[tuple[int, int], ...]) -> bool
     return any(start <= minute < end for start, end in windows)
 
 
+# 멈춤을 거절하는 '받고 있음'의 기준. 실 DB 주간장 12일에서 체결 사이가 120초를 넘은 것은 18번(대부분 우리 쪽 중단·종가 단일가)
+STOP_RECEIVING_SECONDS = 120
+
+
 def collection_stalled(facts: Facts, cfg: Config) -> bool | None:
     """세션 중 수집이 이미 멈췄나(런북 ①: 10분 넘게 체결 없음, 또는 구독이 끊긴 채 5분). 모르면 None."""
     known = False
@@ -95,10 +99,14 @@ def check(request: Request, now: datetime, facts: Facts, lines: list[dict[str, A
         if facts.collector_replicas == 0:
             return "guard:already_stopped"
         if facts.session_open:
-            if facts.collector_restart_alert is None:
+            if facts.collector_restart_alert is None or facts.last_trade_age_seconds is None:
                 return "guard:facts_unavailable"
             if not facts.collector_restart_alert:
                 return "guard:collector_not_restarting"
+            # 알람 ⑦ 은 마지막 재시작 뒤 30분 동안 울린다. 다시 떠서 받고 있으면 멈추지 않는다(런북 ⑦-3, 2026-12-18 Q5).
+            # 마지막 체결 시각은 지표가 끊겨도 값이 시각이라 '오래됨'으로 읽힌다(구독 상태처럼 지난 1 이 남지 않는다)
+            if facts.last_trade_age_seconds < STOP_RECEIVING_SECONDS:
+                return "guard:collector_receiving"
         return None
     if key == ("start", "collector"):
         if facts.collector_replicas is None:

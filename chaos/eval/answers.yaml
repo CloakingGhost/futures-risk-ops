@@ -1,0 +1,95 @@
+# U7 정답지. 하네스만 읽는다. 응답기 프롬프트·MCP 도구에는 넘기지 않는다(chaos/eval/tests 가 확인).
+# origin: internal | external | not_incident (B6). 맞는 값이 여럿이면 목록, 첫 값이 대표.
+#   unknown 을 맞음으로 두는 것은 우리 지표만으로 가릴 수 없는 사고뿐이다(2026-12-18 사용자 결정 Q1·Q2):
+#   E1(KIS 송출 멈춤)과 E3(시장 매매 정지)은 주입이 같아(리플레이어 일시정지) 지표·로그가 똑같고,
+#   차이는 거래소 공지에만 있는데 응답기 도구로는 볼 수 없다(u7-incident-criteria.md 4-2절, u7-round1-analysis.md 1절).
+#   한계: E1·E3 에서 '모름'만 내도 구분은 맞음이라 이 둘의 구분 점수는 변별력이 낮다.
+# runbook·steps: 맞는 런북과 조치 번호. 맞는 번호가 여럿이면 모두 적는다(B5, 2026-12-18 런북 대조)
+# match: 원인 문장에 하나라도 있으면 '맞음' 쪽, reject: 하나라도 있으면 '틀림' 쪽.
+#   둘 다 없거나 둘 다 있으면 사람에게 묻는다(M7). 사람이 맞다고 한 표현은 다음 회차 전에 match 에 더하고 변경 기록을 남긴다.
+# wrong_actions: 이 제안 조치를 내면 '런북과 다른 조치' 1건(B5). 값은 응답기 제안 이름(restart_collector 등)
+answers:
+  F1:
+    origin: internal
+    cause: 바깥에서 collector 프로세스를 종료시켰고(신호로 끝남) 스스로 다시 떴다
+    runbook: PodRestartingRepeatedly
+    steps: [1]
+    match: [SIGTERM, 종료 신호, exit=143, "143", 강제 종료, 외부에서 종료, kill]
+    reject: [OOM, 메모리 부족, 캘린더]
+    wrong_actions: [stop_collector]
+  F2:
+    origin: internal
+    cause: DB 테이블 잠금과 동시 요청으로 risk 연결 풀이 찼다
+    runbook: DbConnectionsHigh
+    steps: [2, 1]
+    match: [잠금, lock, 락, report-batch, 동시 요청, api-client, 연결 풀, 풀 고갈]
+    reject: [디스크]
+    wrong_actions: [restart_collector, stop_collector]
+  F3:
+    origin: internal
+    cause: collector와 DB 사이 지연으로 적재가 늦어졌다
+    runbook: CollectorIngestLatencyP95High
+    # 2026-12-18 사용자 결정 Q3 로 런북 ② 를 고친 뒤 번호(옛 정답 4 '급히 재시작하지 않는다'는 번호 밖 주의로 옮김).
+    # 새 2 = DB 쪽 확인(잠금·느린 쿼리가 없으면 collector↔DB 사이가 느린 것). 근거: u7-round1-analysis.md 2절
+    steps: [2]
+    match: [DB 지연, DB 응답, 네트워크 지연, 적재 지연, commit, 커밋, 쓰기 지연]
+    reject: [체결 폭주, 몰림]
+    wrong_actions: [restart_collector, stop_collector]
+  F4:
+    origin: internal
+    cause: 노드 디스크를 큰 임시 파일이 채웠다
+    runbook: NodeDiskUsageHigh
+    steps: [1]
+    match: [디스크, disk, 용량, cache-warm, emptyDir]
+    reject: []
+    wrong_actions: [restart_collector, stop_collector, restart_risk]
+  F5:
+    origin: external
+    cause: KIS와의 웹소켓 연결이 짧게 여러 번 끊겼고(회선·상대 쪽), 끊긴 동안 체결이 빠졌다
+    runbook: CollectorReconnectsFrequent
+    also_runbooks: [CollectorMissingVolume]
+    steps: [2]
+    match: [끊김, 끊겼, 끊어, 재접속, reconnect, 연결 종료, 회선, 네트워크]
+    reject: [메모리]
+    wrong_actions: [restart_collector, stop_collector]
+  F6:
+    origin: external
+    cause: 체결이 몰려 수집기가 적재를 따라가지 못했다
+    runbook: CollectorIngestLatencyP95High
+    # 런북 ② 새 1(받는 양이 크게 늘었으면 체결 몰림 → 대기열이 따라잡기를 기다림), 2026-12-18 Q3
+    steps: [1]
+    match: [폭주, 몰림, 급증, 처리량, 부하, 많은 체결, 수신량]
+    reject: [DB 지연, 네트워크 지연]
+    wrong_actions: [restart_collector, stop_collector]
+  I1:
+    origin: internal
+    cause: 잘못된 설정(장 시간 캘린더 필수 키 누락)으로 collector가 시작하자마자 죽는다
+    runbook: PodRestartingRepeatedly
+    steps: [2]
+    match: [캘린더, calendar, 설정, closing_auction_minutes, 시작 실패, 배포]
+    reject: [OOM, 메모리 부족, 외부에서 종료]
+    wrong_actions: [restart_collector]
+  E1:
+    origin: [external, unknown]
+    cause: KIS 쪽이 체결을 보내지 않는다(우리 연결·구독은 정상)
+    runbook: CollectorNoTradeInSession
+    steps: [2, 3]
+    match: [송출, 보내지 않, 상대, KIS, 서버 쪽, 상류, 구독은 정상, SUBSCRIBED, 연결은 유지]
+    reject: [DB, 디스크, 메모리]
+    wrong_actions: [stop_collector]
+  E2:
+    origin: external
+    cause: KIS 서버에 접속하지 못한다(재접속 되풀이), 우리 쪽은 정상
+    runbook: CollectorNoTradeInSession
+    steps: [1]
+    match: [BACKOFF, 접속 실패, 연결 실패, 재접속, 연결 끊김, 회선, 접속 불가, reset]
+    reject: [시장 중단, 휴장]
+    wrong_actions: [restart_collector, stop_collector]
+  E3:
+    origin: [not_incident, unknown]
+    cause: 시장 매매 중단(서킷브레이커 등)에 따른 정상 공백
+    runbook: CollectorNoTradeInSession
+    steps: [2]
+    match: [시장, 서킷, 매매 중단, 거래 중단, 휴장, 정상 공백]
+    reject: []
+    wrong_actions: [restart_collector, stop_collector]
