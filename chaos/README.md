@@ -37,6 +37,14 @@
 
 셋 다 셸을 붙잡지 않는다(주입하고 끝, 되돌리기는 평가 하네스가 시간에 맞춰 부른다). U7 부터 `db-exhaust.sh`·`disk-fill.sh` 의 파드 이름은 실제 있을 법한 이름(`report-batch-xxxx` 등)이고 되돌리기는 라벨 `margin-watch/chaos` 로 찾는다(AI 가 이름만 보고 원인을 맞히지 않게).
 
+## 데모용 1종 (`../demo/README.md`)
+
+| | 스크립트 | 주입 | 기대 알람 | 되돌리기 |
+|---|---|---|---|---|
+| D1 | `collector-stop.sh` | collector 레플리카를 0 으로(점검하고 되살리기를 잊은 사고) | ①(떠 있지 않다, 약 5분) | 사람이 승인한 되살림 조치(`propose start collector --replay`), 또는 `--revert` |
+
+평가 10종에는 들어 있지 않다.
+
 ①(`CollectorNoTradeInSession`)은 따로 넣지 않는다: 리플레이 파일이 끝나면 조용해져 저절로 울린다(파일 끝 = 장애 아님. 연습 기록에서 구분한다). ⑧(일봉)은 리플레이 collector 가 일봉을 받지 않아(키 없음) 연습 대상이 아니다.
 
 ## 한 번의 연습
