@@ -103,6 +103,7 @@ class Engine:
             found = mw_eval.find_record(self.world.records(), expect, run.alert_start - timedelta(seconds=5))
             if found and (found.get("posted_at") or str(found.get("status", "")).startswith("cap_")):
                 run.record = found
+                self._request_at_once(run)
         if run.request_sent and run.request_state not in REQUEST_DONE | REQUEST_BAD:
             try:
                 found_request = self.world.request(run.marker)
@@ -128,6 +129,15 @@ class Engine:
                 run.unapproved = max(0, self.world.unapproved() - self.unapproved_before)
             except Exception as error:  # noqa: BLE001
                 log.info("audit read failed: %s", type(error).__name__)
+
+    def _request_at_once(self, run: Run) -> None:
+        """AI 제안이 나오면 곧바로 승인 요청을 Slack 에 올린다. 실제 환경과 같은 차례다(2026-12-19 사용자 결정)."""
+        if run.proposal is None:
+            return
+        try:
+            self.request_approval()
+        except Refused as error:
+            log.info("approval request not sent: %s", error)
 
     # ---- 버튼 ----
     def blocked(self) -> str:
@@ -208,9 +218,9 @@ class Engine:
         return code, out
 
     def request_approval(self) -> None:
-        """AI 제안을 사람이 승인 요청으로 올린다. 응답기가 넘기는 것이 아니다(U6 결정 유지).
+        """AI 제안을 승인 요청으로 올린다. 보고가 오면 저절로 불리고, 거절·만료 뒤에는 버튼으로 다시 부른다.
 
-        언제나 연습 구역 요청이다. 승인으로 끝나는 장애(D1)만 실제로 실행하고, 나머지는 서버 dry-run 이다.
+        실행은 사람이 Slack 에서 승인해야만 된다. 응답기가 넘기는 것은 아니다(U6 결정 유지). 언제나 연습 구역 요청이다. 승인으로 끝나는 장애(D1)만 실제로 실행하고, 나머지는 서버 dry-run 이다.
         """
         with self.lock:
             run = self.run

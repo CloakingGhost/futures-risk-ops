@@ -58,10 +58,15 @@ def test_main_scene_recovers_by_the_approved_action_alone():
     assert states(engine) == ["done", "active", "wait", "wait", "wait", "wait"]
     advance(clock, engine, 12)
     assert states(engine)[:3] == ["done", "done", "active"]
+    world.APPROVE_AFTER = 3600                   # 사람이 아직 누르지 않았다
     advance(clock, engine, 9)
     assert states(engine) == ["done", "done", "done", "turn", "wait", "wait"]
     shot = engine.snapshot()
-    assert shot["proposal"] == {"text": "collector 되살림", "can_request": True, "real": True}
+    # 화면에서 아무것도 누르지 않아도 요청이 Slack 에 가 있고, 화면은 확인해 달라고만 한다
+    assert world.asked is not None and "Slack 에 알림을 보냈으니 확인해 주세요" in shot["steps"][3]["text"]
+    assert shot["proposal"] == {"text": "collector 되살림", "can_request": False, "real": True}
+    with pytest.raises(Refused, match="이미 요청"):
+        engine.request_approval()
     assert not shot["run"]["can_revert"]         # 사람이 치우는 버튼은 나오지 않는다
     with pytest.raises(Refused, match="승인한 조치로"):
         engine.revert()
@@ -70,11 +75,9 @@ def test_main_scene_recovers_by_the_approved_action_alone():
         "탐지 시간": "pass", "첫 보고 시간": "pass", "원인 1순위": "hit", "런북 단계": "hit", "내부·외부 구분": "hit", "승인 없는 변경": "pass"}
     advance(clock, engine, 30)
     assert engine.track.points[-1][1] is None    # 승인 전에는 되살아나지 않는다
-    engine.request_approval()
     assert world.asked[2] is False               # 시험이 아니라 진짜 실행
-    advance(clock, engine, 3)
-    assert "승인 기다림" in engine.snapshot()["steps"][3]["text"]
-    advance(clock, engine, 15)
+    world.APPROVE_AFTER = (clock.now - world.asked[1]).total_seconds()  # 지금 Slack 에서 승인
+    advance(clock, engine, 18)
     assert states(engine)[:5] == ["done"] * 5 and engine.track.points[-1][1] is not None
     assert engine.run.traded_at > engine.run.approved_at
     assert engine.snapshot()["steps"][4]["seconds"] == (engine.run.traded_at - engine.run.approved_at).total_seconds()
@@ -90,7 +93,6 @@ def test_config_fault_is_fixed_by_a_person_and_its_request_stays_a_dry_run():
     engine.inject("I1")
     advance(clock, engine, 21)
     assert states(engine)[3:5] == ["turn", "turn"]
-    engine.request_approval()
     assert world.asked[2] is True
     advance(clock, engine, 9)
     assert states(engine)[3:5] == ["done", "turn"]   # 시험 승인만으로는 복구되지 않는다
@@ -107,7 +109,6 @@ def test_after_a_refused_request_the_person_can_ask_again_or_restore(bad):
     engine.poll()
     engine.inject("D1")
     advance(clock, engine, 21)
-    engine.request_approval()
     first = engine.run.marker
     real = world.request
     world.request = lambda marker: ("0000fa4e", bad, "", clock.now)
@@ -115,6 +116,7 @@ def test_after_a_refused_request_the_person_can_ask_again_or_restore(bad):
     shot = engine.snapshot()
     assert shot["steps"][3]["state"] == "fail" and shot["proposal"]["can_request"] and shot["run"]["can_revert"]
     assert engine.run.approved_at is None and shot["steps"][4]["state"] == "turn"
+    assert engine.run.marker == first            # 저절로 올리는 것은 한 번뿐이다(되풀이하지 않는다)
     world.request = real
     engine.request_approval()
     assert engine.run.marker != first and engine.run.marker in world.asked[0]

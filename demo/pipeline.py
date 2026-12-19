@@ -35,8 +35,8 @@ ALL_SCENARIOS, ANSWERS = mw_eval.load_definitions()
 D1 = {
     "title": "수집기(collector)가 꺼짐", "inject": ["collector-stop.sh"], "revert": ["collector-stop.sh", "--revert"],
     "hold_minutes": None, "expect": ["CollectorNoTradeInSession"],
-    # 알람 ① 의 '떠 있지 않다' 조건: 3분 창 + for 2분 + 지표 읽기·규칙 계산 간격(30초씩)
-    "detect_max_minutes": 6,
+    # 알람 ① 의 '꺼져 있다(0대)' 규칙은 기다리지 않는다. 지표 읽기 30초 + 규칙 계산 30초, 정수 분이라 올림
+    "detect_max_minutes": 1,
 }
 D1_ANSWER = {
     "origin": "internal", "cause": "collector 레플리카를 0 으로 내려 파드가 없다", "runbook": "CollectorNoTradeInSession", "steps": [4],
@@ -66,7 +66,7 @@ EXIT_KO = {
 # 감사 로그의 요청 상태 → 화면 글
 REQUEST_KO = {
     "requested": "Slack 에 올리는 중",
-    "posted": "Slack #approvals 에서 승인 기다림",
+    "posted": "Slack 에 알림을 보냈으니 확인해 주세요(#approvals 에서 승인, 10분 안에)",
     "approved": "승인됨, 실행 직전 확인 중",
     "executing": "승인됨, 실행 중",
     "executed": "승인됨, 실행함 · 결과 확인 중",
@@ -222,14 +222,15 @@ def steps(run: Run | None, now: datetime) -> list[dict[str, Any]]:
         if run.proposal is None:
             approve.state, approve.text = "skip", "AI 가 조치를 제안하지 않음"
         elif not run.request_sent:
-            approve.state, approve.text = "turn", f"제안: {ACTION_KO[run.proposal]}. 'Slack 으로 승인 요청'을 누른다"
+            approve.state, approve.text = "turn", f"제안: {ACTION_KO[run.proposal]}. '다시 요청'을 누른다"
         else:
             approve.at = clock_text(run.request_sent)
             approve.text = REQUEST_KO.get(run.request_state, "실행기가 요청을 받는 중")
             if run.request_reason:
                 approve.text += f" ({run.request_reason})"
             approve.state = ("done" if run.request_state in REQUEST_DONE
-                             else "fail" if run.request_state in REQUEST_BAD or run.request_state == "verify_timeout" else "active")
+                             else "fail" if run.request_state in REQUEST_BAD or run.request_state == "verify_timeout"
+                             else "turn" if run.request_state == "posted" else "active")
     # 5 복구
     base = run.revert_start or run.recover_from
     if run.revert_error:
