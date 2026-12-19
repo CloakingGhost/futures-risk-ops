@@ -10,7 +10,7 @@
 2. 브랜치를 맞춘다.
 
 ```bash
-cd /c/Users/Lee/side-project/finance/margin-watch/futures-risk-ops
+cd futures-risk-ops   # 저장소를 받은 폴더
 git checkout feat/day1-collector-ingest
 ```
 

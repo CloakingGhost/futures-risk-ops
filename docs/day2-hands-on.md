@@ -3,7 +3,7 @@
 대상: 브랜치 `feat/day2-reconnect-calendar`. 명령은 모두 Git Bash 기준이고 저장소 폴더(`futures-risk-ops`)에서 실행한다. 준비(Docker, DB, `.env` 불러오기)는 `docs/day1-hands-on.md` 0번과 같다.
 
 ```bash
-cd /c/Users/Lee/side-project/finance/margin-watch/futures-risk-ops
+cd futures-risk-ops   # 저장소를 받은 폴더
 git checkout feat/day2-reconnect-calendar
 docker compose up -d
 set -a; . ./.env; set +a

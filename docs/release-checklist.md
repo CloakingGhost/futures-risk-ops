@@ -5,7 +5,7 @@
 ## 1. 시험과 CI
 
 - [ ] 태그를 달 커밋에서 `ci` 가 녹색이다: `gh run list --branch main --limit 3`
-- [ ] 같은 커밋에서 PC 로도 통과한다: `./gradlew test`(건너뛴 시험 0), `./ops-agent/check.sh`, `./chaos/test-chaos.sh`, `./deploy/replay/check.sh`, `./deploy/helm/check.sh`
+- ~~같은 커밋에서 PC 로도 통과한다~~ → `ci` 가 같은 시험을 모두 돌리므로 PC 에서 따로 확인하지 않는다(2026-12-19 사용자 결정)
 - [ ] 리플레이 회귀 확인: 합성 파일을 연습 구역에서 다시 흘려 collector 가 적재한 건수가 파일 건수와 같다([deploy/replay/README.md](../deploy/replay/README.md)). 장 닫힌 때만
 - [ ] `.trivyignore` 예외의 만료일이 지나지 않았다
 
@@ -18,14 +18,14 @@
   ```
 - [ ] 위 목록의 파일은 첫 줄이 `# synthetic` 이거나, 코드가 만든 값임을 설명할 수 있다
 - [ ] 문서·운영 기록에 실제 가격·거래량 값이 없다(시각·건수·비율만). `docs/` 를 사람이 훑는다
-- [ ] 문서에 개인 경로·이메일·계좌번호·Slack ID 가 없다
+- [ ] 문서에 개인 경로·이메일·계좌번호·Slack ID 가 없다. 2026-12-19 지금 문서는 패턴 검색으로 확인해 개인 경로 4곳을 지웠다(옛 커밋 이력에는 남아 있다). 계좌번호는 사람이 본다
 
 ## 3. 저장소 기본 파일
 
 - [ ] [LICENSE](../LICENSE)(Apache-2.0)
 - [ ] [README](../README.md) 의 면책 문구(투자 조언 아님, 결과 책임 없음, 주문 기능 없음)
 - [x] [SECURITY.md](../SECURITY.md) 가 있고, GitHub 저장소의 **Private vulnerability reporting 이 켜져 있다**(Settings → Code security). 2026-12-19: 처음엔 꺼져 있었고, 같은 날 사용자가 켠 것을 확인했다(`enabled: true`)
-- [ ] SECURITY.md 의 답변 기간 빈칸을 채웠거나, 비워 두기로 정했다
+- [x] SECURITY.md 의 답변 기간 빈칸을 채웠거나, 비워 두기로 정했다 → 처음 답변 2일, 수정 7일(2026-12-19 사용자 결정)
 
 ## 4. 빠른 시작 실제 확인
 
@@ -59,7 +59,7 @@ Terraform(클라우드 자원을 코드로 만드는 도구) 모듈은 **배포 
 
 - [ ] [CHANGELOG.md](../CHANGELOG.md) 의 0.1.0 에 날짜를 적고, 마지막 병합까지 반영했다
 - [ ] 알려진 한계가 [open-items](history/open-items.md) 와 맞다
-- [ ] 증거금률 값과 확인 날짜가 최신이다([margin-rates](history/margin-rates.md). 2026-12-07 점검 기록이 2026-12-19 현재 없다)
+- [x] 증거금률 값과 확인 날짜가 최신이다([margin-rates](history/margin-rates.md). 2026-12-19 사용자 확인, 다음 점검 2027-01-04. 태그가 그 뒤면 다시 본다)
 - [ ] 알람 사각지대(시작 뒤 체결 0, collector 지표 소실)를 v0.1 전에 다시 본다(open-items)
 - [ ] 증거금률이 그 달 값이다(`risk/src/main/resources/application.yml`, [margin-rates](history/margin-rates.md))
 
