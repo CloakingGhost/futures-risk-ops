@@ -41,11 +41,11 @@ def _alert(name: str = "CollectorNoTradeInSession", **labels: str) -> Alert:
     return Alert(name, "fpFAKE1", START, labels={"alertname": name, **labels})
 
 
-def test_schema_offers_only_four_choices_and_requires_the_field():
+def test_schema_offers_only_five_choices_and_requires_the_field():
     cli_schema = schema.json_schema(("CollectorNoTradeInSession",))
     assert "proposed_action" in cli_schema["required"]
     assert cli_schema["properties"]["proposed_action"]["properties"]["action"]["enum"] == [
-        "none", "restart_risk", "restart_collector", "stop_collector"]
+        "none", "restart_risk", "restart_collector", "stop_collector", "start_collector"]
     with pytest.raises(ValueError):
         schema.ProposedAction(action="rollback_risk", hypothesis=1, why="")
     # U5 전 형식의 보고도 읽힌다(제안 없음)
@@ -101,6 +101,16 @@ def test_kept_proposal_goes_to_the_inbox_and_the_daemon_makes_the_same_request(t
         "restart", "collector", True, "ai:2026-12-12T11:00:00+09:00")
     assert request.alerts == ("CollectorNoTradeInSession",)
     assert world.write.calls == []  # 제안만으로는 아무것도 실행되지 않는다
+
+
+def test_start_is_proposed_only_when_the_alert_says_collector_is_down():
+    down = _alert(deployment="collector")
+    kept = propose.decide(_checked("start_collector", 1), (down,))
+    assert (kept.action, kept.target, kept.dropped) == ("start", "collector", "")
+    quiet = propose.decide(_checked("start_collector", 1), (_alert(),))  # 체결 없음 알람에는 되살림을 붙이지 않는다
+    assert quiet.dropped == "not_collector_down" and "0대라는 알람이 아님" in propose.line(quiet)
+    other = propose.decide(_checked("start_collector", 1), (_alert("NodeDiskUsageHigh", deployment="collector"),))
+    assert other.dropped == "not_runbook_action"
 
 
 def test_proposal_is_not_sent_when_the_executor_is_not_connected():

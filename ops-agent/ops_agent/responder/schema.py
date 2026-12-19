@@ -40,13 +40,14 @@ MAX_EVIDENCE = 4
 MAX_NOT_CHECKED = 5
 WHY_MAX = 200
 
-# 제안 조치(U5). 모델은 이 넷 중 하나만 고를 수 있다. 실행은 사람이 승인해야 하고, 응답기·실행기가 다시 거른다.
+# 제안 조치(U5). 모델은 이 다섯 중 하나만 고를 수 있다. 실행은 사람이 승인해야 하고, 응답기·실행기가 다시 거른다.
 # 값 → (조치, 대상). 'none' 은 제안 없음
 PROPOSALS: dict[str, tuple[str, str] | None] = {
     "none": None,
     "restart_risk": ("restart", "risk"),
     "restart_collector": ("restart", "collector"),
     "stop_collector": ("stop", "collector"),
+    "start_collector": ("start", "collector"),
 }
 
 

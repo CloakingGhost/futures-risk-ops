@@ -27,6 +27,7 @@ REASON_KO = {
     "no_evidence": "근거 있는 원인 후보를 가리키지 않음",
     "not_runbook_action": "이 알람의 런북 조치가 아님",
     "not_collector_restarts": "collector 가 되풀이해 재시작하는 알람이 아님",
+    "not_collector_down": "collector 가 0대라는 알람이 아님",
     "disabled": "실행기 연결 안 됨",
 }
 
@@ -61,6 +62,10 @@ def decide(verified: Verified, alerts: tuple[Alert, ...]) -> Proposal:
         alert.name == "PodRestartingRepeatedly" and alert.labels.get("container") == "collector" for alert in alerts
     ):
         return Proposal(action, target, dropped="not_collector_restarts")
+    if pair == ("start", "collector") and not any(
+        alert.name == "CollectorNoTradeInSession" and alert.labels.get("deployment") == "collector" for alert in alerts
+    ):
+        return Proposal(action, target, dropped="not_collector_down")
     return Proposal(
         action,
         target,

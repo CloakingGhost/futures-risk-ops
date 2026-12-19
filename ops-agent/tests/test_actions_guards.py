@@ -148,3 +148,18 @@ def test_stop_in_session_is_refused_while_the_collector_receives_again():
     # 장 밖에서는 체결이 없으니 따지지 않는다(지금처럼)
     assert guards.check(_request("stop", "collector", SAT_11), SAT_11,
                         closed_market(SAT_11, last_trade_age_seconds=5.0), [], ENABLED) is None
+
+
+def test_collector_start_does_not_need_collector_metrics():
+    # collector 가 0대면 세션·종가 단일가 지표가 없다(None). 파드 수만 알면 되살릴 수 있다
+    down = Facts(read_at=MONDAY_10, collector_replicas=0)
+    assert guards.check(_request("start", "collector", MONDAY_10), MONDAY_10, down, [], ENABLED) is None
+    unknown = Facts(read_at=MONDAY_10)
+    assert guards.check(_request("start", "collector", MONDAY_10), MONDAY_10, unknown, [], ENABLED) == \
+        "guard:facts_unavailable"
+    running = Facts(read_at=MONDAY_10, collector_replicas=1)
+    assert guards.check(_request("start", "collector", MONDAY_10), MONDAY_10, running, [], ENABLED) == \
+        "guard:not_stopped"
+    # 다른 collector 조치는 여전히 지표를 요구한다
+    assert guards.check(_request("restart", "collector", MONDAY_10), MONDAY_10, down, [], ENABLED) == \
+        "guard:facts_unavailable"

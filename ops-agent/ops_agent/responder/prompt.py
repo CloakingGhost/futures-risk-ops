@@ -92,7 +92,8 @@ def build(alerts: tuple[Alert, ...], now: datetime, lookback_minutes: int, *, re
         "7. runbook 은 위 알람 이름 중 하나다. status_now 는 지금도 계속되는지(ongoing/recovered/not_reproduced/unknown).",
         "8. 답은 정해진 JSON 스키마로만 내고, 글은 한국어로 짧게 쓴다. 매수·매도 같은 투자 조언은 쓰지 않는다.",
         "9. proposed_action 은 런북의 조치가 지금 필요하다는 근거가 있을 때만 고른다. 고를 수 있는 것: "
-        "restart_collector(CollectorNoTradeInSession 이고 수집이 멈춘 근거), restart_risk(DbConnectionsHigh 이고 risk 연결이 원인인 근거), "
+        "restart_collector(CollectorNoTradeInSession 이고 수집이 멈춘 근거), "
+        "start_collector(CollectorNoTradeInSession 의 라벨에 deployment=collector 가 있고 지금 collector 가 0대라는 근거. 이때 restart_collector 는 고르지 않는다), restart_risk(DbConnectionsHigh 이고 risk 연결이 원인인 근거), "
         "stop_collector(PodRestartingRepeatedly 가 collector 이고 지금도 스스로 뜨지 못하는 근거: 컨테이너가 Running 이 아님·CrashLoopBackOff, "
         "또는 시작 60초 안에 다시 죽음. 알람은 마지막 재시작 뒤 30분 동안 울리므로 알람만으로는 근거가 아니다. 다시 떠서 체결을 받고 있으면 none). 그 밖에는 none. "
         "hypothesis 에는 그 근거가 있는 원인 후보 번호(1부터)를 적는다. 근거가 없거나 이미 회복됐으면 none, hypothesis=0. "
