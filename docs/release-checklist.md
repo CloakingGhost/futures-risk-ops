@@ -24,7 +24,7 @@
 
 - [ ] [LICENSE](../LICENSE)(Apache-2.0)
 - [ ] [README](../README.md) 의 면책 문구(투자 조언 아님, 결과 책임 없음, 주문 기능 없음)
-- [x] [SECURITY.md](../SECURITY.md) 가 있고, GitHub 저장소의 **Private vulnerability reporting 이 켜져 있다**(Settings → Code security). 2026-12-19 확인: **꺼져 있음** → 켜지 않으면 SECURITY.md 의 신고 버튼이 없다 → 2026-12-19 켜진 것을 확인했다(`gh api .../private-vulnerability-reporting` 의 `enabled: true`)
+- [x] [SECURITY.md](../SECURITY.md) 가 있고, GitHub 저장소의 **Private vulnerability reporting 이 켜져 있다**(Settings → Code security). 2026-12-19: 처음엔 꺼져 있었고, 같은 날 사용자가 켠 것을 확인했다(`enabled: true`)
 - [ ] SECURITY.md 의 답변 기간 빈칸을 채웠거나, 비워 두기로 정했다
 
 ## 4. 빠른 시작 실제 확인
