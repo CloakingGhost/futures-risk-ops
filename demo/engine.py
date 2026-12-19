@@ -213,7 +213,7 @@ class Engine:
 
         def job() -> None:
             try:
-                sent = self.world.propose(action, target, f"[데모 {run.id}] 연습 구역에서 AI 가 낸 제안(합성 데이터)")
+                sent = self.world.propose(action, target, f"[연습용] [데모 {run.id}] 연습 구역에서 AI 가 낸 제안(합성 데이터)")
             except Exception as error:  # noqa: BLE001
                 log.info("propose failed: %s", type(error).__name__)
                 sent = False

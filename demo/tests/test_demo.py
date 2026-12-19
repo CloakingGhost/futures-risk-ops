@@ -50,7 +50,7 @@ def states(engine: Engine) -> list[str]:
 # ---- 여섯 단계
 
 def test_six_steps_fill_in_order():
-    clock, _, engine = make()
+    clock, world, engine = make()
     advance(clock, engine, 9)
     assert states(engine) == ["wait"] * 6
     engine.inject("I1")
@@ -65,6 +65,7 @@ def test_six_steps_fill_in_order():
     assert {r["label"]: r["verdict"] for r in shot["score"]} == {
         "탐지 시간": "pass", "첫 보고 시간": "pass", "원인 1순위": "hit", "런북 단계": "hit", "내부·외부 구분": "hit", "승인 없는 변경": "pass"}
     engine.request_approval()
+    assert world.asked[0].startswith("[연습용] ")      # 실 채널 #approvals 에 올라가므로 연습임을 먼저 적는다
     advance(clock, engine, 3)
     assert "승인 기다림" in engine.snapshot()["steps"][3]["text"]
     advance(clock, engine, 6)

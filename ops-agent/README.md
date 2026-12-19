@@ -242,7 +242,7 @@ uv run --frozen python -m ops_agent.responder --target replay --once --dry-run  
 |---|---|
 | 알람 | `Replay` + 8개 이름이고 라벨 `env=replay` 인 것만. 조사·보고에는 접두어를 뗀 이름(런북 그대로) |
 | MCP | `claude`·MCP 서버에 `MW_TARGET_NAMESPACE=margin-watch-replay` 를 넘긴다. 세 서버가 시작할 때 한 번 읽어 그 네임스페이스만 본다(모델이 못 바꿈) |
-| 보고 | `%LOCALAPPDATA%\margin-watch\replay\responder\reports\*.md`. `.env` 에 `SLACK_REPLAY_WEBHOOK` 이 있으면 `[리플레이]` 를 붙여 `#replay` 에도. `SLACK_AI_WEBHOOK` 은 읽지 않는다 |
+| 보고 | `%LOCALAPPDATA%\margin-watch\replay\responder\reports\*.md`. 실 응답기와 같은 `SLACK_AI_WEBHOOK` 으로 `#alerts` 에도 올리고, 글 맨 앞에 `[연습용]` 을 붙여 구별한다(2026-12-19). 값이 없으면 파일로만 |
 | 상태·상한 | 같은 폴더의 `state.json`(시간당 4·하루 10 따로) |
 | 제안 조치 | 보고에만 적는다. 실행기 받은편지함에 넣지 않는다(승인 요청 없음) |
 

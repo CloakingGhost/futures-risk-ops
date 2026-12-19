@@ -33,8 +33,8 @@
 ## 준비
 
 1. 장이 닫힌 때인지 본다(평일 15:45~17:40·06:00~08:25, 주말·휴장일).
-2. 실 collector 가 1대인지 본다. 0대면 '이미 멈춤'이라 시험 승인이 거절된다.
-3. Slack 에도 AI 보고를 올리려면 `.env` 에 `SLACK_REPLAY_WEBHOOK` 이 있어야 한다. 없으면 화면에만 나온다.
+2. 실 collector 와 Grafana 가 1대인지 본다(`kubectl --context k3d-margin-watch get deploy -A`). collector 가 0대면 '이미 멈춤'이라 시험 승인이 거절되고, Grafana 가 0대면 포트를 열어도 링크가 안 열린다.
+3. AI 보고는 실 보고와 같은 `#alerts` 에 `[연습용]` 을 붙여 올라간다(`.env` 의 `SLACK_AI_WEBHOOK`). 없으면 화면에만 나온다.
 4. U7 평가 중에는 쓰지 않는다. 시험 승인 요청이 실행기 감사 로그에 줄을 더하는데, 평가가 그 줄 수를 센다.
 
 ```
@@ -54,7 +54,7 @@ kubectl --context k3d-margin-watch -n monitoring port-forward svc/kube-prometheu
 | 0:00~0:20 | '합성 데이터 확인됨' 표시와 가격 선 |
 | 0:20~0:50 | [I1] 누르기 → 가격 선이 끊김 → Grafana 탭 잠깐 |
 | 0:50~1:10 | 알람. 기다린 구간은 잘라 내고 화면의 시계와 걸린 시간을 보여 준다 |
-| 1:10~1:45 | AI 보고(Slack `#replay` 에도 같은 보고) |
+| 1:10~1:45 | AI 보고(Slack `#alerts` 에도 `[연습용]` 보고) |
 | 1:45~2:15 | [Slack 으로 승인 요청(시험)] → Slack `#approvals` 에서 승인 → 화면 '승인됨' |
 | 2:15~2:35 | [장애 되돌리기] → 가격 선이 다시 이어짐 |
 | 2:35~3:00 | 이번 점수, 지난 회차 표 |

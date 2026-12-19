@@ -3,8 +3,8 @@
 - 알람: Alertmanager 에서 `Replay` + 실 알람 이름이고 라벨 env=replay 인 것만 읽고, 조사·보고에는 접두어를 뗀 이름을 쓴다(런북·힌트가 같다).
 - MCP: 자식 프로세스(claude, MCP 서버)에 MW_TARGET_NAMESPACE=margin-watch-replay 를 넘겨 리플레이 네임스페이스만 읽게 한다.
 - 상태·상한·기록은 따로(%LOCALAPPDATA%\\margin-watch\\replay\\responder). 실 응답기의 상한을 쓰지 않는다.
-- 보고: reports/ 에 파일로 남기고, SLACK_REPLAY_WEBHOOK 이 있으면 `[리플레이]` 를 붙여 그 채널(#replay)에도 올린다.
-  실 웹훅(SLACK_AI_WEBHOOK)은 읽지 않는다.
+- 보고: reports/ 에 파일로 남기고, SLACK_AI_WEBHOOK 이 있으면 실 보고와 같은 채널(#alerts)에도 올린다.
+  실 보고와 구별하도록 모든 글 맨 앞에 `[연습용]` 을 붙인다(채널을 나누지 않는다, 2026-12-19 사용자 결정).
 - 제안 조치: 보고에만 적고 실행기 받은편지함에 넣지 않는다(리플레이는 실행기와 무관하다).
 """
 
@@ -26,8 +26,7 @@ from ops_agent.responder.state import default_data_dir as real_data_dir
 log = logging.getLogger("ops_agent.responder")
 
 PREFIX = "Replay"
-WEBHOOK_VAR = "SLACK_REPLAY_WEBHOOK"
-MARK = "[리플레이]"
+MARK = "[연습용]"
 
 
 def targets(names: Iterable[str]) -> tuple[str, ...]:
@@ -62,12 +61,9 @@ def set_child_target(environ: dict[str, str] | os._Environ[str] = os.environ) ->
 
 def read_webhook(environ: dict[str, str] | os._Environ[str] = os.environ) -> str | None:
     """없으면 None(파일로만 남긴다). 있는데 https 가 아니면 시작 단계에서 실패. 값은 오류에 넣지 않는다."""
-    value = environ.get(WEBHOOK_VAR, "").strip()
-    if not value:
+    if not environ.get(slack.WEBHOOK_VAR, "").strip():
         return None
-    if not value.startswith("https://"):
-        raise slack.SlackError(f"{WEBHOOK_VAR} must be an https URL")
-    return value
+    return slack.read_webhook(environ)
 
 
 def make_sender(webhook: str | None, reports: Path, *, echo: bool = True,

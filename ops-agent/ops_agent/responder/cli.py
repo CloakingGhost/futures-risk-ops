@@ -10,7 +10,7 @@
   --data-dir DIR       기록·상태 폴더(기본 %LOCALAPPDATA%\\margin-watch\\responder)
   --log-file FILE      로그를 stderr 대신 이 파일에 덧붙인다(예약 작업 래퍼 run-responder.ps1 이 쓴다)
   --target replay      리플레이 연습(U6): Replay* 알람만, MCP 는 margin-watch-replay 만 읽음, 상태·상한·기록 따로,
-                       보고는 파일(+ SLACK_REPLAY_WEBHOOK 이 있으면 #replay), 제안 조치는 실행기에 넘기지 않음(responder/replay.py)
+                       보고는 파일(+ SLACK_AI_WEBHOOK 이 있으면 [연습용] 을 붙여 #alerts), 제안 조치는 실행기에 넘기지 않음(responder/replay.py)
 """
 
 from __future__ import annotations
@@ -281,7 +281,7 @@ def main(argv: list[str] | None = None, *, fetch: Callable[..., list[poll.Alert]
     is_replay = args.target == "replay"
     webhook = None
     if is_replay:
-        # 실 웹훅(SLACK_AI_WEBHOOK)은 읽지 않는다. #replay 웹훅은 있으면 쓰고 없으면 파일로만
+        # 실 보고와 같은 웹훅. 있으면 [연습용] 을 붙여 올리고 없으면 파일로만
         try:
             webhook = None if args.dry_run else replay.read_webhook()
         except slack.SlackError as error:

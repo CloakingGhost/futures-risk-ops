@@ -115,7 +115,6 @@ def main() -> int:
                     "has_webhook": "SLACK_AI_WEBHOOK" in os.environ,
                     "has_anthropic": any(name.startswith("ANTHROPIC_") for name in os.environ),
                     "has_session": "CLAUDE_CODE_SESSION_ID" in os.environ,
-                    "has_replay_webhook": "SLACK_REPLAY_WEBHOOK" in os.environ,
                     "target_namespace": os.environ.get("MW_TARGET_NAMESPACE"),
                 },
                 out,

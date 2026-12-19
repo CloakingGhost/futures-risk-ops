@@ -76,7 +76,7 @@ AI 보고에 `*제안 조치* <조치>` 줄이 있으면, 조치 실행기가 `#
 
 런북은 실데이터 환경(`margin-watch`) 기준이다. 연습 환경 `margin-watch-replay` 에서 같은 장애를 일부러 넣어 보며 런북을 따라 해 볼 수 있다([../../chaos/README.md](../../chaos/README.md)).
 
-- 연습 알람은 이름 앞에 `Replay` 가 붙고(`ReplayCollectorNoTradeInSession` 등) 요약이 `[리플레이]` 로 시작한다. **Slack `#alerts` 로 가지 않는다.** 런북은 접두어를 뗀 이름의 것을 본다.
+- 연습 알람은 이름 앞에 `Replay` 가 붙고(`ReplayCollectorNoTradeInSession` 등) 요약이 `[리플레이]` 로 시작한다. **알람 자체는 Slack `#alerts` 로 가지 않고**, 연습 응답기를 켰을 때 AI 보고만 `[연습용]` 을 붙여 간다(2026-12-19). 런북은 접두어를 뗀 이름의 것을 본다.
 - 연습 중 명령은 `-n margin-watch` 를 `-n margin-watch-replay` 로 바꿔 쓴다. 조치(재시작 등)를 연습할 때도 리플레이 네임스페이스에만 한다. 실행기(`mw-actions`)는 리플레이에 쓰지 않는다.
 - 장이 열린 동안에는 장애를 넣지 않는다(`chaos/` 스크립트가 거절한다). 연습이 끝나면 `./deploy/replay/down.sh`.
 
