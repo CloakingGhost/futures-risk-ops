@@ -33,8 +33,8 @@ ol.steps { list-style:none; display:grid; grid-template-columns:repeat(6,minmax(
 .price { display:flex; align-items:baseline; gap:12px; } .price b { font-size:28px; font-variant-numeric:tabular-nums; }
 .plot { position:relative; } svg { display:block; width:100%; height:220px; } svg text { fill:var(--muted); font-size:12px; }
 .tip { position:absolute; top:4px; pointer-events:none; background:var(--surface); border:1px solid var(--line); border-radius:6px; padding:2px 8px; font-size:13px; white-space:nowrap; }
-#report { max-height:430px; overflow:auto; overflow-wrap:anywhere; } #report p { margin:0 0 6px; } #report .cause { font-weight:700; }
-#report .quote { border-left:3px solid var(--line); padding-left:10px; color:var(--muted); font-size:13px; } #report .item { padding-left:12px; } #report .note { color:var(--muted); font-size:13px; }
+#report { max-height:430px; overflow:auto; } .lines { overflow-wrap:anywhere; } .lines p { margin:0 0 6px; } .lines .cause { font-weight:700; }
+.lines .quote { border-left:3px solid var(--line); padding-left:10px; color:var(--muted); font-size:13px; } .lines .item { padding-left:12px; } .lines .note { color:var(--muted); font-size:13px; }
 .ask { border-top:1px solid var(--line); margin-top:10px; padding-top:10px; }
 table { width:100%; border-collapse:collapse; font-size:14px; } th, td { text-align:left; padding:5px 8px; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; }
 th { color:var(--muted); font-weight:600; } .scroll { overflow-x:auto; } .v-good { color:var(--good); font-weight:700; } .v-bad { color:var(--bad); font-weight:700; }
@@ -50,10 +50,10 @@ a { color:var(--active); } ul.links { margin:8px 0 0; padding-left:18px; } [hidd
   <header>
     <h1>마진워치 장애 대응 데모</h1>
     <span class="tag" id="env">확인하는 중</span><span class="tag no" id="fake" hidden>화면 시험: 지어낸 진행</span>
-    <span class="muted">연습 구역 전용 · 가격은 합성 데이터</span><span class="clock" id="clock"></span>
+    <span class="muted">장애는 일부러 낸 것 · 가격은 합성 데이터 · 연습 구역 전용</span><span class="clock" id="clock"></span>
   </header>
   <div class="bar"><span id="buttons" class="bar"></span>
-    <button class="revert" id="revert" disabled>설정 복구하기</button>
+    <button class="revert" id="revert" hidden></button>
     <span class="muted" id="blocked"></span><span id="error" role="alert"></span></div>
   <ol class="steps" id="steps"></ol>
   <div class="grid">
@@ -70,13 +70,14 @@ a { color:var(--active); } ul.links { margin:8px 0 0; padding-left:18px; } [hidd
       <section><h2>이번 실행 점수</h2><div id="score"></div></section>
     </div>
     <div class="col">
-      <section><h2>AI 조사 보고</h2><div id="report" tabindex="0"></div>
+      <section><h2>AI 조사 보고</h2><div id="report" class="lines" tabindex="0"></div>
         <div class="ask" id="ask" hidden>
           <p><b>AI 제안: <span id="proposal"></span></b></p>
-          <button class="main" id="request">Slack 으로 승인 요청(시험)</button> <span id="requested" class="muted"></span>
-          <p class="muted">시험 요청이라 승인해도 클러스터는 바뀌지 않는다. 장애의 원인은 사람이 '설정 복구하기'로 고친다.</p>
+          <button class="main" id="request">Slack 으로 승인 요청</button> <span id="requested" class="muted"></span>
+          <p class="muted" id="asknote"></p>
         </div>
       </section>
+      <section id="closingbox" hidden><h2>종료 보고 (기록으로 만든 초안)</h2><div id="closing" class="lines"></div></section>
     </div>
   </div>
   <section class="wide"><h2>지난 평가 회차 (숫자와 판정만)</h2><div class="scroll" id="rounds"></div>
@@ -86,8 +87,13 @@ a { color:var(--active); } ul.links { margin:8px 0 0; padding-left:18px; } [hidd
 "use strict";
 const TOKEN = "__TOKEN__", $ = id => document.getElementById(id);
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
-const MARK = { wait: "기다림", active: "● 진행 중", turn: "▶ 버튼을 누를 차례", done: "✔ 끝", skip: "– 건너뜀", fail: "✖ 실패" };
-let points = [], started = 0, built = false, lastReport = "";
+const MARK = { wait: "기다림", active: "● 진행 중", turn: "▶ 사람 차례", done: "✔ 끝", skip: "– 건너뜀", fail: "✖ 실패" };
+let points = [], started = 0, built = false;
+const drawn = {};
+function lines(id, rows) {   // 바뀐 때만 다시 그린다(스크롤 위치를 지키려고)
+  const key = JSON.stringify(rows); if (drawn[id] === key) return; drawn[id] = key;
+  $(id).replaceChildren(...rows.map(r => { const p = el("p", undefined, r.kind); if (r.label) p.append(el("b", r.label + " ")); p.append(r.text); return p; }));
+}
 
 async function post(path) {
   $("error").textContent = "";
@@ -147,7 +153,7 @@ function show(s) {
   $("env").textContent = (s.env.ok ? "✔ " : "✖ ") + s.env.text; $("env").className = "tag " + (s.env.ok ? "ok" : "no");
   if (!built) { s.scenarios.forEach((c, i) => { const b = el("button", `${c.id} ${c.title}`, i ? "" : "main"); b.title = c.text; b.onclick = () => post("/inject/" + c.id); $("buttons").append(b); }); built = true; }
   $("buttons").querySelectorAll("button").forEach(b => b.disabled = !!s.blocked);
-  $("blocked").textContent = s.blocked; $("revert").disabled = !(s.run && s.run.can_revert);
+  $("blocked").textContent = s.blocked; $("revert").hidden = !(s.run && s.run.can_revert); if (s.run) $("revert").textContent = s.run.revert_text;
   $("steps").replaceChildren(...s.steps.map((st, i) => {
     const li = el("li", undefined, st.state);
     li.append(el("div", `${i + 1} ${st.title}`, "name"), el("div", MARK[st.state] + (st.at ? " · " + st.at : ""), "mark muted"));
@@ -159,11 +165,11 @@ function show(s) {
   draw(hoverX);
   $("rows").replaceChildren(...points.slice(-10).reverse().map(p => { const tr = el("tr"); tr.append(el("td", new Date(p[0]).toTimeString().slice(0, 8)), el("td", p[1] === null ? "체결 없음" : p[1].toFixed(2))); return tr; }));
   $("alerts").replaceChildren(...(s.alerts.length ? s.alerts.map(a => el("div", `▲ ${a.name} · ${a.at} 부터`, "v-bad")) : [el("div", "없음", "muted")]));
-  const key = JSON.stringify(s.report);
-  if (key !== lastReport) { lastReport = key; $("report").replaceChildren(...s.report.map(r => { const p = el("p", undefined, r.kind); if (r.label) p.append(el("b", r.label + " ")); p.append(r.text); return p; })); }
-  if (!s.report.length) $("report").textContent = "아직 보고가 없다";
+  lines("report", s.report.length ? s.report : [{ kind: "note", text: "아직 보고가 없다" }]); lines("closing", s.closing); $("closingbox").hidden = !s.closing.length;
   $("ask").hidden = !s.proposal;
-  if (s.proposal) { $("proposal").textContent = s.proposal.text; $("request").disabled = !s.proposal.can_request; $("requested").textContent = s.proposal.can_request ? "" : `${s.run.request_id ? "요청 " + s.run.request_id + " · " : ""}${s.steps[3].text}`; }
+  if (s.proposal) { $("proposal").textContent = s.proposal.text; $("request").disabled = !s.proposal.can_request;
+    $("asknote").textContent = s.proposal.real ? "승인하면 실행기가 연습 구역에서 정말로 실행한다. 실제 수집기는 바뀌지 않는다." : "이 장애에서는 시험 요청(서버가 검사만 함)으로 올린다. 원인은 사람이 치운다.";
+    $("requested").textContent = s.proposal.can_request && !s.run.request_id ? "" : `${s.run.request_id ? "요청 " + s.run.request_id + " · " : ""}${s.steps[3].text}`; }
   $("score").replaceChildren(s.score.length ? table(["항목", "값", "판정", "기준"], s.score.map(r => [r.label, r.value, tone(r.verdict_ko), r.note])) : el("div", "AI 보고가 오면 정답지와 비교한다", "muted"));
   $("rounds").replaceChildren(s.rounds.length ? table(["회차", "사고", "탐지", "첫 보고", "원인 1순위", "런북", "구분", "다른 조치", "승인 없는 변경"],
     s.rounds.map(r => [r.round + "회차", `${r.scenario} ${r.title}`, r.detect_text, secs(r.first_report_seconds), tone(r.top1), tone(r.runbook), tone(r.origin), r.wrong_action + "건", r.unapproved_changes + "건"])) : el("div", "기록 없음", "muted"));

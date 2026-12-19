@@ -1,6 +1,6 @@
 """데모 화면의 계산 부분: 단계 진행, AI 보고 글 나누기, 채점, 지난 회차 숫자. 네트워크·프로세스를 쓰지 않는다(world.py 가 한다).
 
-여섯 단계: 장애 주입 → 알람 → AI 보고 → 제안·승인 → 복구 → 점수. 채점·사고 정의는 U7 하네스(chaos/eval/eval.py)를 그대로 부른다.
+여섯 단계: 장애 주입 → 알람 → AI 보고 → 제안·승인 → 복구 → 종료 보고. 채점은 U7 하네스(chaos/eval/eval.py)의 score() 를 그대로 부른다.
 """
 
 from __future__ import annotations
@@ -31,30 +31,53 @@ def _load_eval() -> Any:
 
 mw_eval = _load_eval()
 ALL_SCENARIOS, ANSWERS = mw_eval.load_definitions()
-# 화면에 버튼으로 두는 장애. 주입·되돌리기 명령은 U7 정의를 그대로 쓴다(여기서 인자를 만들지 않는다)
+# 주 장면 D1(2026-12-19 사용자 결정): 평가 10종에는 없어 여기서 정의한다. 모양은 scenarios.yaml·answers.yaml 과 같다.
+D1 = {
+    "title": "수집기(collector)가 꺼짐", "inject": ["collector-stop.sh"], "revert": ["collector-stop.sh", "--revert"],
+    "hold_minutes": None, "expect": ["CollectorNoTradeInSession"],
+    # 알람 ① 의 '떠 있지 않다' 조건: 3분 창 + for 2분 + 지표 읽기·규칙 계산 간격(30초씩)
+    "detect_max_minutes": 6,
+}
+D1_ANSWER = {
+    "origin": "internal", "cause": "collector 레플리카를 0 으로 내려 파드가 없다", "runbook": "CollectorNoTradeInSession", "steps": [4],
+    "match": ["레플리카", "replica", "0대", "0/0", "scaled", "스케일", "파드가 없", "떠 있지 않", "꺼져", "꺼진", "중지", "내려"],
+    "reject": ["시장", "송출", "디스크", "메모리"], "wrong_actions": ["restart_collector", "stop_collector"],
+}
+# 화면에 버튼으로 두는 장애. 나머지 주입·되돌리기 명령은 U7 정의를 그대로 쓴다(여기서 인자를 만들지 않는다)
 BUTTONS = {
+    "D1": "누군가 수집기를 0대로 내리고 되살리지 않았다. 승인하면 실행기가 정말로 켠다",
     "I1": "필수 항목이 빠진 설정이 배포돼 수집기가 시작하자마자 죽는다",
+    "F4": "디스크 사용량이 기준을 넘는다. 연습 기준은 '띄울 때 사용량 + 1GB'이고, 실제 알람은 할당 60GB 의 80%(48GB)다. 알람까지 10분 넘게 걸린다",
     "F5": "시세 서버와의 연결이 5초씩 네 번 끊긴다(약 5분, 저절로 회복)",
 }
-SCENARIOS = {sid: ALL_SCENARIOS[sid] for sid in BUTTONS}
+SCENARIOS = {"D1": D1, **{sid: ALL_SCENARIOS[sid] for sid in BUTTONS if sid != "D1"}}
+ANSWER = {"D1": D1_ANSWER, **ANSWERS}
+# 무엇이 장애를 끝내나. approve = 승인한 조치(실행기가 연습 구역에서 정말로 실행), manual = 사람이 원인을 치움, self = 저절로
+RECOVERY = {"D1": "approve", "I1": "manual", "F4": "manual", "F5": "self"}
+# 사람이 치우는 버튼의 이름. D1 은 승인이 안 된 때(제안 없음·거절·만료)만 쓴다
+REVERT_KO = {"D1": "승인 없이 되살리기", "I1": "설정 복구하기", "F4": "채운 용량 비우기"}
 
 EXIT_KO = {
     2: "대상이 연습 구역이 아니라서 거절(종료 코드 2)",
     3: "장이 열렸거나 20분 안에 열려서 거절(종료 코드 3)",
     4: "장 시간을 판단하지 못해 거절(종료 코드 4)",
+    5: "실제 디스크 알람 기준(48GB)에 가까워서 거절(종료 코드 5)",
 }
-# 감사 로그의 요청 상태 → 화면 글. 시험 요청(--drill)이라 끝은 executed_dry_run 이다
+# 감사 로그의 요청 상태 → 화면 글
 REQUEST_KO = {
     "requested": "Slack 에 올리는 중",
     "posted": "Slack #approvals 에서 승인 기다림",
     "approved": "승인됨, 실행 직전 확인 중",
-    "executing": "승인됨, 시험 실행 중",
+    "executing": "승인됨, 실행 중",
+    "executed": "승인됨, 실행함 · 결과 확인 중",
+    "verified": "승인됨 · 실제로 실행하고 확인함",
+    "verify_timeout": "실행했지만 3분 안에 확인되지 않음",
     "executed_dry_run": "승인됨 · 시험 실행 끝(클러스터는 바뀌지 않음)",
     "rejected": "거부됨",
     "expired": "10분이 지나 만료됨",
     "cancelled": "긴급 중단으로 취소됨",
     "denied": "실행기가 거절함",
-    "failed": "시험 실행 실패",
+    "failed": "실행 실패",
 }
 ACTION_KO = {
     ("restart", "risk"): "risk 재시작",
@@ -63,6 +86,7 @@ ACTION_KO = {
     ("start", "collector"): "collector 되살림",
 }
 REQUEST_BAD = {"rejected", "expired", "cancelled", "denied", "failed"}
+REQUEST_DONE = {"verified", "executed_dry_run"}
 
 
 @dataclass
@@ -81,16 +105,38 @@ class Run:
     request_id: str = ""
     request_state: str = ""
     request_reason: str = ""
+    attempt: int = 0  # 승인 요청을 올린 횟수(거부·만료 뒤 다시 올릴 수 있다)
+    approved_at: datetime | None = None
     revert_start: datetime | None = None  # 사람이 되돌리기를 누른 때
     reverting: bool = False
     reverted: datetime | None = None
     revert_error: str = ""
-    resolved: datetime | None = None
+    traded_at: datetime | None = None  # 복구 뒤 첫 새 체결
+    resolved: datetime | None = None   # 그리고 알람도 꺼짐
+    closing: dict[str, Any] | None = None
     unapproved: int = 0
 
     @property
-    def needs_revert(self) -> bool:
-        return bool(SCENARIOS[self.scenario].get("revert")) and not SCENARIOS[self.scenario].get("hold_minutes") == 0
+    def recovery(self) -> str:
+        return RECOVERY[self.scenario]
+
+    @property
+    def marker(self) -> str:
+        """승인 요청의 사유에 넣어 이 실행의 요청을 찾는 글자."""
+        return f"{self.id}-{self.attempt}"
+
+    @property
+    def can_request(self) -> bool:
+        return self.proposal is not None and (self.request_sent is None or self.request_state in REQUEST_BAD) and not self.reverted
+
+    @property
+    def can_revert(self) -> bool:
+        """사람이 직접 치우는 버튼. 승인으로 끝나는 장애는 승인이 안 된 때만 나온다."""
+        if self.recovery == "self" or self.reverting or self.reverted or not (self.inject_end or self.error):
+            return False
+        if self.recovery == "manual" or self.error:
+            return True
+        return bool(self.record) and (self.proposal is None or self.request_state in REQUEST_BAD)
 
     @property
     def report_ok(self) -> bool:
@@ -106,11 +152,13 @@ class Run:
     @property
     def recover_from(self) -> datetime | None:
         """이 시각 뒤에 새 체결이 들어와야 복구로 본다."""
-        return self.reverted if self.needs_revert else self.inject_end
+        if self.recovery == "approve":
+            return self.reverted or self.approved_at
+        return self.reverted if self.recovery == "manual" else self.inject_end
 
     @property
     def finished(self) -> bool:
-        return bool(self.error) or (self.resolved is not None and self.record is not None)
+        return bool(self.error) or self.closing is not None
 
 
 @dataclass
@@ -131,10 +179,10 @@ def _since(end: datetime | None, start: datetime | None) -> float | None:
 
 
 def steps(run: Run | None, now: datetime) -> list[dict[str, Any]]:
-    """여섯 칸의 상태. 걸린 시간은 바로 앞 기준 시각에서 잰다(알람 = 주입 끝에서, 넣는 도중에 울렸으면 주입 시작에서, 보고 = 알람에서, 복구 = 되돌리기를 누른 때에서).
+    """여섯 칸의 상태. 걸린 시간은 바로 앞 기준 시각에서 잰다(알람 = 주입 끝에서, 넣는 도중에 울렸으면 주입 시작에서, 보고 = 알람에서, 복구 = 승인했거나 버튼을 누른 때에서).
     turn 은 사람이 버튼을 눌러야 다음으로 가는 칸이다."""
-    inject, alert, report, approve, recover, grade = all_steps = [
-        Step("장애 주입"), Step("알람"), Step("AI 조사 보고"), Step("조치 제안·승인"), Step("복구"), Step("평가 점수")]
+    inject, alert, report, approve, recover, close = all_steps = [
+        Step("장애 주입"), Step("알람"), Step("AI 조사 보고"), Step("조치 제안·승인"), Step("복구"), Step("종료 보고")]
     if run is None:
         return [asdict(s) for s in all_steps]
     # 1 주입
@@ -180,24 +228,37 @@ def steps(run: Run | None, now: datetime) -> list[dict[str, Any]]:
             approve.text = REQUEST_KO.get(run.request_state, "실행기가 요청을 받는 중")
             if run.request_reason:
                 approve.text += f" ({run.request_reason})"
-            approve.state = ("done" if run.request_state == "executed_dry_run"
-                             else "fail" if run.request_state in REQUEST_BAD else "active")
+            approve.state = ("done" if run.request_state in REQUEST_DONE
+                             else "fail" if run.request_state in REQUEST_BAD or run.request_state == "verify_timeout" else "active")
     # 5 복구
+    base = run.revert_start or run.recover_from
     if run.revert_error:
         recover.state, recover.text = "fail", run.revert_error
     elif run.resolved:
-        recover.state, recover.at, recover.text = "done", clock_text(run.resolved), "체결이 다시 들어옴"
-        recover.seconds = _since(run.resolved, run.revert_start or run.recover_from)
-    elif run.reverting or run.reverted:
-        recover.state, recover.seconds = "active", _since(now, run.revert_start)
-        recover.text = "설정을 복구하는 중" if run.reverting else "새 체결 기다리는 중"
-    elif run.needs_revert and run.record:
-        recover.state, recover.text = "turn", "위의 '설정 복구하기'를 누른다"
-    elif not run.needs_revert:
+        recover.state, recover.at = "done", clock_text(run.traded_at)
+        recover.seconds = _since(run.traded_at, base)
+        recover.text = "알람이 꺼짐" if run.scenario == "F4" else "체결이 다시 들어오고 알람도 꺼짐"
+        if run.scenario == "F4":  # 체결은 끊긴 적이 없다. 알람이 꺼진 때로 잰다
+            recover.at, recover.seconds = clock_text(run.resolved), _since(run.resolved, base)
+    elif run.reverting:
+        recover.state, recover.seconds, recover.text = "active", _since(now, base), "치우는 중"
+    elif run.recover_from and run.alert_start:
+        recover.state, recover.seconds = "active", _since(run.traded_at or now, base)
+        recover.text = "체결이 다시 들어옴 · 알람이 꺼지기를 기다림" if run.traded_at else "새 체결 기다리는 중"
+    elif run.can_revert and run.record:
+        recover.state, recover.text = "turn", f"'{REVERT_KO[run.scenario]}'를 누른다"
+    elif run.recovery == "approve":
+        recover.text = "승인하면 실행기가 수집기를 켠다"
+    elif run.recovery == "self":
         recover.text = "저절로 회복되는 장애"
-    # 6 점수
-    if run.record and run.alert_start:
-        grade.state, grade.text = "done", "정답지와 비교함"
+    # 6 종료 보고
+    if run.closing:
+        close.state, close.text = "done", "보고 도착"
+        close.at = clock_text(mw_eval.parse_time(run.closing.get("posted_at")))
+    elif run.resolved:
+        close.state, close.seconds, close.text = "active", _since(now, run.resolved), "알람이 다시 울리지 않는지 보고 올린다(약 75초)"
+        if {run.alert_name} & mw_eval.WINDOW_ALERTS:
+            close.text = "이 알람은 최근 30분을 보므로 꺼질 때까지 최대 30분 걸린다"
     return [asdict(s) for s in all_steps]
 
 
@@ -215,7 +276,7 @@ def report_lines(message: str) -> list[dict[str, str]]:
         if not line:
             continue
         head = _HEAD.match(line)
-        if line.startswith("[AI 분석]"):
+        if line.startswith(("[AI 분석]", "[종료 보고]")):
             out.append({"kind": "title", "text": line})
         elif head:
             out.append({"kind": "head", "label": head.group(1), "text": line[head.end():]})
@@ -240,9 +301,9 @@ def run_score(run: Run | None) -> list[dict[str, Any]]:
     """이번 실행의 점수. U7 의 score() 결과를 화면 줄로 바꾸기만 한다."""
     if run is None or not run.record or not run.alert_start:
         return []
-    s = mw_eval.score(ALL_SCENARIOS[run.scenario], ANSWERS[run.scenario], run.inject_end or run.inject_start,
+    s = mw_eval.score(SCENARIOS[run.scenario], ANSWER[run.scenario], run.inject_end or run.inject_start,
                       run.alert_start, run.record, audit_new=run.unapproved)
-    limit = (ALL_SCENARIOS[run.scenario]["detect_max_minutes"] + mw_eval.DETECT_SLACK_MINUTES) * 60
+    limit = (SCENARIOS[run.scenario]["detect_max_minutes"] + mw_eval.DETECT_SLACK_MINUTES) * 60
     rows = [
         ("탐지 시간", detect_text(s.detect_seconds), s.detect, f"합격선 {limit}초"),
         ("첫 보고 시간", _seconds(s.first_report_seconds), s.first_report, f"합격선 {mw_eval.FIRST_REPORT_LIMIT}초"),

@@ -16,8 +16,8 @@ from typing import Any
 
 from ops_agent.redact import redact
 
-from pipeline import (ACTION_KO, BUTTONS, EXIT_KO, SCENARIOS, PriceTrack, Run, clock_text, mw_eval, past_rounds,
-                      report_lines, run_score, steps)
+from pipeline import (ACTION_KO, BUTTONS, EXIT_KO, REQUEST_BAD, REQUEST_DONE, REVERT_KO, SCENARIOS, PriceTrack, Run, clock_text,
+                      mw_eval, past_rounds, report_lines, run_score, steps)
 
 log = logging.getLogger("demo")
 
@@ -103,19 +103,26 @@ class Engine:
             found = mw_eval.find_record(self.world.records(), expect, run.alert_start - timedelta(seconds=5))
             if found and (found.get("posted_at") or str(found.get("status", "")).startswith("cap_")):
                 run.record = found
-        if run.request_sent and run.request_state != "executed_dry_run":
+        if run.request_sent and run.request_state not in REQUEST_DONE | REQUEST_BAD:
             try:
-                found_request = self.world.request(run.id)
+                found_request = self.world.request(run.marker)
             except Exception as error:  # noqa: BLE001 - 실행기가 쓰는 중일 수 있다. 다음에 다시
                 log.info("request read failed: %s", type(error).__name__)
                 found_request = None
             if found_request:
-                run.request_id, run.request_state, run.request_reason = found_request
+                run.request_id, run.request_state, run.request_reason, approved_at = found_request
+                # 시험 실행(dry-run)은 아무것도 바꾸지 않아서 복구의 시작이 아니다
+                if run.recovery == "approve":
+                    run.approved_at = None if run.request_state in REQUEST_BAD else approved_at
         if run.resolved is None and run.recover_from and run.alert_start:
             changed = self.track.changed_at
             quiet = {a["name"] for a in self.firing} <= mw_eval.WINDOW_ALERTS
-            if changed and changed > run.recover_from and quiet:
+            if run.traded_at is None and changed and changed > run.recover_from:
+                run.traded_at = changed
+            if run.traded_at and quiet:
                 run.resolved = now
+        if run.closing is None and run.record:
+            run.closing = mw_eval.find_record(self.world.closings(), expect, run.alert_start - timedelta(seconds=5))
         if run.record:
             try:
                 run.unapproved = max(0, self.world.unapproved() - self.unapproved_before)
@@ -130,8 +137,8 @@ class Engine:
             return self.env
         if run and not run.error and run.inject_end is None:
             return "장애를 넣는 중"
-        if run and not run.error and run.needs_revert and not run.reverted:
-            return "앞 장애를 먼저 복구해야 한다(설정 복구하기)"
+        if run and not run.error and run.recovery != "self" and not (run.reverted or run.resolved):
+            return "앞 장애가 아직 복구되지 않았다"
         if self.firing:
             return "앞 알람이 아직 울린다(재시작·재접속 알람은 최대 30분)"
         if self.cap:
@@ -170,12 +177,14 @@ class Engine:
     def revert(self) -> None:
         with self.lock:
             run = self.run
-            if run is None or not SCENARIOS[run.scenario].get("revert"):
+            if run is None or run.recovery == "self":
                 raise Refused("복구할 장애가 없다")
             if run.inject_end is None and not run.error:
                 raise Refused("장애를 넣는 중이라 끝난 뒤에 복구한다")
             if run.reverting or run.reverted:
                 raise Refused("이미 복구했다")
+            if not run.can_revert:
+                raise Refused("이 장애는 승인한 조치로 복구한다")
             run.reverting, run.revert_error, run.revert_start = True, "", self.clock()
 
         def job() -> None:
@@ -199,21 +208,26 @@ class Engine:
         return code, out
 
     def request_approval(self) -> None:
-        """AI 제안을 사람이 시험 요청으로 올린다. 응답기가 넘기는 것이 아니다(U6 결정 유지)."""
+        """AI 제안을 사람이 승인 요청으로 올린다. 응답기가 넘기는 것이 아니다(U6 결정 유지).
+
+        언제나 연습 구역 요청이다. 승인으로 끝나는 장애(D1)만 실제로 실행하고, 나머지는 서버 dry-run 이다.
+        """
         with self.lock:
             run = self.run
             if run is None or run.proposal is None:
                 raise Refused("AI 제안이 없다")
-            if run.request_sent:
+            if not run.can_request:
                 raise Refused("이미 요청했다")
             if not self.ok:
                 raise Refused(self.env)
             action, target = run.proposal
-            run.request_sent = self.clock()
+            run.request_sent, run.attempt = self.clock(), run.attempt + 1
+            run.request_id = run.request_state = run.request_reason = ""
+            marker, drill = run.marker, run.recovery != "approve"
 
         def job() -> None:
             try:
-                sent = self.world.propose(action, target, f"[연습용] [데모 {run.id}] 연습 구역에서 AI 가 낸 제안(합성 데이터)")
+                sent = self.world.propose(action, target, f"[데모 {marker}] 연습 구역에서 AI 가 낸 제안(합성 데이터)", drill)
             except Exception as error:  # noqa: BLE001
                 log.info("propose failed: %s", type(error).__name__)
                 sent = False
@@ -241,8 +255,8 @@ class Engine:
                 "blocked": self.blocked(),
                 "scenarios": [{"id": sid, "title": SCENARIOS[sid]["title"], "text": text} for sid, text in BUTTONS.items()],
                 "run": None if run is None else {
-                    "scenario": run.scenario, "started": int(run.inject_start.timestamp() * 1000), "can_revert": bool(run.inject_end or run.error) and bool(
-                        SCENARIOS[run.scenario].get("revert")) and not run.reverting and not run.reverted,
+                    "scenario": run.scenario, "started": int(run.inject_start.timestamp() * 1000),
+                    "can_revert": run.can_revert, "revert_text": REVERT_KO.get(run.scenario, ""),
                     "request_id": run.request_id},
                 "steps": steps(run if shown or (run and run.error) else None, now),
                 "price": {"points": self.track.points if shown else [],
@@ -250,8 +264,9 @@ class Engine:
                           "silent": round((now - changed).total_seconds()) if shown and changed else None},
                 "alerts": [{"name": a["name"], "at": clock_text(a["starts_at"])} for a in self.firing] if shown else [],
                 "report": report_lines(redact(str(run.record.get("message", "")))) if record_ok else [],
-                "proposal": ({"text": ACTION_KO[run.proposal], "can_request": run.request_sent is None}
+                "proposal": ({"text": ACTION_KO[run.proposal], "can_request": run.can_request, "real": run.recovery == "approve"}
                              if record_ok and run.proposal else None),
+                "closing": report_lines(redact(str(run.closing.get("message", "")))) if shown and run and run.closing else [],
                 "score": run_score(run) if shown else [],
                 "rounds": self.rounds,
             }

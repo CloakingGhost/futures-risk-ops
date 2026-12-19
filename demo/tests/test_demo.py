@@ -49,34 +49,98 @@ def states(engine: Engine) -> list[str]:
 
 # ---- 여섯 단계
 
-def test_six_steps_fill_in_order():
+def test_main_scene_recovers_by_the_approved_action_alone():
+    """D1: 사람이 하는 일은 승인뿐이다. 승인하면 실행기가 정말로 켜고, 가격·알람·종료 보고가 저절로 따라온다."""
     clock, world, engine = make()
     advance(clock, engine, 9)
     assert states(engine) == ["wait"] * 6
-    engine.inject("I1")
+    engine.inject("D1")
     assert states(engine) == ["done", "active", "wait", "wait", "wait", "wait"]
     advance(clock, engine, 12)
     assert states(engine)[:3] == ["done", "done", "active"]
     advance(clock, engine, 9)
-    assert states(engine) == ["done", "done", "done", "turn", "turn", "done"]
+    assert states(engine) == ["done", "done", "done", "turn", "wait", "wait"]
     shot = engine.snapshot()
-    assert shot["proposal"] == {"text": "collector 멈춤", "can_request": True}
+    assert shot["proposal"] == {"text": "collector 되살림", "can_request": True, "real": True}
+    assert not shot["run"]["can_revert"]         # 사람이 치우는 버튼은 나오지 않는다
+    with pytest.raises(Refused, match="승인한 조치로"):
+        engine.revert()
     assert shot["steps"][1]["seconds"] == 8
     assert {r["label"]: r["verdict"] for r in shot["score"]} == {
         "탐지 시간": "pass", "첫 보고 시간": "pass", "원인 1순위": "hit", "런북 단계": "hit", "내부·외부 구분": "hit", "승인 없는 변경": "pass"}
+    advance(clock, engine, 30)
+    assert engine.track.points[-1][1] is None    # 승인 전에는 되살아나지 않는다
     engine.request_approval()
-    assert world.asked[0].startswith("[연습용] ")      # 실 채널 #approvals 에 올라가므로 연습임을 먼저 적는다
+    assert world.asked[2] is False               # 시험이 아니라 진짜 실행
     advance(clock, engine, 3)
     assert "승인 기다림" in engine.snapshot()["steps"][3]["text"]
-    advance(clock, engine, 6)
-    assert states(engine)[3] == "done"
-    assert states(engine)[4] == "turn"            # 승인만으로는 복구되지 않는다(시험 요청)
+    advance(clock, engine, 15)
+    assert states(engine)[:5] == ["done"] * 5 and engine.track.points[-1][1] is not None
+    assert engine.run.traded_at > engine.run.approved_at
+    assert engine.snapshot()["steps"][4]["seconds"] == (engine.run.traded_at - engine.run.approved_at).total_seconds()
+    advance(clock, engine, 15)
+    assert states(engine) == ["done"] * 6
+    closing = engine.snapshot()["closing"]
+    assert closing[0]["kind"] == "title" and "종료 보고" in closing[0]["text"]
+
+
+def test_config_fault_is_fixed_by_a_person_and_its_request_stays_a_dry_run():
+    clock, world, engine = make()
+    engine.poll()
+    engine.inject("I1")
+    advance(clock, engine, 21)
+    assert states(engine)[3:5] == ["turn", "turn"]
+    engine.request_approval()
+    assert world.asked[2] is True
+    advance(clock, engine, 9)
+    assert states(engine)[3:5] == ["done", "turn"]   # 시험 승인만으로는 복구되지 않는다
     engine.revert()
     advance(clock, engine, 12)
+    assert engine.run.traded_at > engine.run.reverted
+    advance(clock, engine, 60)
     assert states(engine) == ["done"] * 6
-    assert engine.run.resolved > engine.run.reverted
-    waited = (engine.run.resolved - engine.run.revert_start).total_seconds()
-    assert engine.snapshot()["steps"][4]["seconds"] == waited      # 버튼을 누른 때부터 잰다
+
+
+@pytest.mark.parametrize("bad", ["expired", "rejected", "denied"])
+def test_after_a_refused_request_the_person_can_ask_again_or_restore(bad):
+    clock, world, engine = make()
+    engine.poll()
+    engine.inject("D1")
+    advance(clock, engine, 21)
+    engine.request_approval()
+    first = engine.run.marker
+    real = world.request
+    world.request = lambda marker: ("0000fa4e", bad, "", clock.now)
+    advance(clock, engine, 3)
+    shot = engine.snapshot()
+    assert shot["steps"][3]["state"] == "fail" and shot["proposal"]["can_request"] and shot["run"]["can_revert"]
+    assert engine.run.approved_at is None and shot["steps"][4]["state"] == "turn"
+    world.request = real
+    engine.request_approval()
+    assert engine.run.marker != first and engine.run.marker in world.asked[0]
+    advance(clock, engine, 18)
+    assert states(engine)[3:5] == ["done", "done"]
+
+
+def test_disk_fault_keeps_the_price_and_ends_when_cleared():
+    clock, _, engine = make()
+    advance(clock, engine, 6)
+    engine.inject("F4")
+    advance(clock, engine, 21)
+    assert engine.track.points[-1][1] is not None
+    assert states(engine)[3:5] == ["skip", "turn"] and engine.snapshot()["run"]["revert_text"] == "채운 용량 비우기"
+    engine.revert()
+    advance(clock, engine, 24)
+    assert states(engine)[4:] == ["done", "done"]
+
+
+def test_demo_scenario_has_the_same_shape_as_the_evaluation_ones():
+    assert set(pipeline.RECOVERY) == set(pipeline.BUTTONS) == set(pipeline.SCENARIOS)
+    assert "D1" not in pipeline.ALL_SCENARIOS           # 평가 10종은 그대로다
+    assert set(pipeline.D1) == set(pipeline.ALL_SCENARIOS["I1"])
+    assert set(pipeline.D1_ANSWER) == set(pipeline.ANSWERS["I1"])
+    for scn in pipeline.SCENARIOS.values():
+        assert (DEMO.parent / "chaos" / scn["inject"][0]).is_file()
 
 
 def test_price_line_breaks_while_collector_is_down():
@@ -109,9 +173,9 @@ def test_no_proposal_means_no_request_button():
 
 
 def test_dropped_proposal_is_not_shown():
-    run = pipeline.Run("demo-1", "I1", Clock().now, record={
+    run = pipeline.Run("demo-1", "D1", Clock().now, inject_end=Clock().now, record={
         "status": "ok", "proposal": {"action": "stop", "target": "collector", "dropped": "no_evidence"}})
-    assert run.proposal is None
+    assert run.proposal is None and run.can_revert       # 승인할 것이 없으면 사람이 직접 되살린다
 
 
 def test_self_healing_fault_needs_no_revert():
@@ -202,7 +266,7 @@ def test_one_fault_at_a_time_and_alert_must_clear():
     clock, _, engine = make()
     engine.poll()
     engine.inject("I1")
-    with pytest.raises(Refused, match="복구해야"):
+    with pytest.raises(Refused, match="복구되지"):
         engine.inject("F5")
     advance(clock, engine, 12)
     engine.revert()
@@ -217,7 +281,7 @@ def test_unknown_scenario_is_refused():
     _, _, engine = make()
     engine.poll()
     with pytest.raises(Refused):
-        engine.inject("F4; rm -rf /")
+        engine.inject("D1; rm -rf /")
 
 
 def test_market_open_refused_by_the_real_script(tmp_path, monkeypatch):
@@ -237,29 +301,60 @@ def test_market_open_refused_by_the_real_script(tmp_path, monkeypatch):
     assert not re.search(r" (apply|exec|create|rollout|delete|patch|scale) ", log.read_text(encoding="utf-8"))
 
 
-# ---- 승인 요청은 언제나 시험, 실 네임스페이스 쓰기 없음
+# ---- 승인 요청은 언제나 연습 구역, 실 네임스페이스 쓰기 없음
 
-def test_propose_is_always_drill(monkeypatch):
+@pytest.mark.parametrize("drill", [True, False])
+def test_propose_is_always_for_the_drill_zone(monkeypatch, drill):
     seen = []
 
     class Done:
         returncode = 0
 
     monkeypatch.setattr(world_mod.subprocess, "run", lambda argv, **kw: seen.append(argv) or Done())
-    assert RealWorld.propose(object(), "stop", "collector", "x")
-    assert seen[0][1:] == ["-m", "ops_agent.actions", "propose", "stop", "collector", "--reason", "x", "--drill"]
+    assert RealWorld.propose(object(), "start", "collector", "x", drill)
+    assert seen[0][1:] == ["-m", "ops_agent.actions", "propose", "start", "collector", "--reason", "x", "--replay",
+                           *(["--drill"] if drill else [])]
+
+
+def test_demo_request_goes_through_the_executor_to_the_drill_zone_only(tmp_path, monkeypatch):
+    """화면의 요청 → 받은편지함 → 승인 → 쓰기 명령까지 이어 본다(가짜 kubectl)."""
+    sys.path.insert(0, str(DEMO.parent / "ops-agent" / "tests"))
+    from actions_support import World, closed_market
+
+    from ops_agent.actions import cli
+    w = World(tmp_path)
+    w.facts_value = closed_market(w.clock(), collector_replicas=0)
+    data = w.store.data_dir
+    monkeypatch.setattr(cli, "utc_now", w.clock)
+
+    class Done:
+        returncode = 0
+
+    def run(argv, **kw):
+        assert cli.main(["--data-dir", str(data), *argv[3:]], clock=w.clock) == 0
+        return Done()
+
+    monkeypatch.setattr(world_mod.subprocess, "run", run)
+    monkeypatch.setattr(world_mod, "default_data_dir", lambda: data)
+    real = RealWorld.__new__(RealWorld)
+    assert real.propose("start", "collector", "[데모 demo-1-1] 합성", False)
+    w.daemon.process_inbox()
+    request_id, state, _, approved = real.request("demo-1-1")
+    assert state == "posted" and approved is None and real.request("demo-1") is None
+    w.daemon.approve(request_id, w.cli())
+    assert real.request("demo-1-1")[1] == "verified" and real.request("demo-1-1")[3] is not None
+    call, = w.write.calls
+    assert call[call.index("-n") + 1] == "margin-watch-replay" and "--dry-run=server" not in call
+    assert real.unapproved() == 0
 
 
 def test_request_ignores_real_requests(tmp_path, monkeypatch):
     from ops_agent.actions.model import build_request
     from ops_agent.actions.store import Store
     monkeypatch.setattr(world_mod, "default_data_dir", lambda: tmp_path)
-    proposal = {"action": "restart", "target": "risk", "why": "[데모 demo-1]"}
-    Store(tmp_path).save(build_request({**proposal, "drill": False}, origin="cli:x", now=Clock().now, expiry_seconds=600))
-    assert RealWorld.request(RealWorld.__new__(RealWorld), "demo-1") is None
-    drill = build_request({**proposal, "drill": True}, origin="cli:x", now=Clock().now, expiry_seconds=600)
-    Store(tmp_path).save(drill)
-    assert RealWorld.request(RealWorld.__new__(RealWorld), "demo-1") == (drill.id, "", "")
+    proposal = {"action": "restart", "target": "risk", "why": "[데모 demo-1-1]"}
+    Store(tmp_path).save(build_request(proposal, origin="cli:x", now=Clock().now, expiry_seconds=600))
+    assert RealWorld.request(RealWorld.__new__(RealWorld), "demo-1-1") is None
 
 
 def test_code_has_no_write_to_the_real_namespace():
@@ -268,7 +363,7 @@ def test_code_has_no_write_to_the_real_namespace():
     assert "run_kubectl_operator" not in code
     for verb in ("apply", "patch", "delete", "scale", "exec", "rollout", "annotate"):
         assert not re.search(rf"""["']{verb}["']""", code), verb
-    assert code.count("subprocess.run(") == 2      # 연습 구역 읽기, 시험 요청
+    assert code.count("subprocess.run(") == 2      # 연습 구역 읽기, 승인 요청
 
 
 def test_kubectl_reads_only_the_drill_namespace(monkeypatch):
@@ -369,10 +464,10 @@ def test_http_guards(http_server):
     assert call(server, "POST", "/inject/I1", Host="evil.example", **token)[0] == 403
     assert call(server, "GET", "/inject/I1", **token)[0] == 404
     assert engine.run is None
-    assert call(server, "POST", "/inject/F4", **token)[0] == 404
+    assert call(server, "POST", "/inject/F6", **token)[0] == 404
     assert call(server, "POST", "/inject/I1", **token)[0] == 202
     status, body, _ = call(server, "POST", "/inject/I1", **token)
-    assert status == 409 and "복구해야" in json.loads(body)["error"]
+    assert status == 409 and "복구되지" in json.loads(body)["error"]
 
 
 def test_page_never_builds_html_from_data():
