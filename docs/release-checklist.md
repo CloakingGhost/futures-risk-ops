@@ -6,7 +6,7 @@
 
 - [ ] 태그를 달 커밋에서 `ci` 가 녹색이다: `gh run list --branch main --limit 3`
 - ~~같은 커밋에서 PC 로도 통과한다~~ → `ci` 가 같은 시험을 모두 돌리므로 PC 에서 따로 확인하지 않는다(2026-12-19 사용자 결정)
-- [ ] 리플레이 회귀 확인: 합성 파일을 연습 구역에서 다시 흘려 collector 가 적재한 건수가 파일 건수와 같다([deploy/replay/README.md](../deploy/replay/README.md)). 장 닫힌 때만
+- [ ] (마지막 리플레이 뒤에 `collector/`·`db/`·`replayer/` 의 코드가 바뀐 경우만) 리플레이 회귀 확인: 합성 파일을 연습 구역에서 다시 흘려 collector 가 적재한 건수가 파일 건수와 같다([deploy/replay/README.md](../deploy/replay/README.md)). 장 닫힌 때만. 2026-12-19 현재 바뀐 코드 없음
 - [ ] `.trivyignore` 예외의 만료일이 지나지 않았다
 
 ## 2. 비밀값과 실제 시세 (전체 이력)
@@ -60,7 +60,7 @@ Terraform(클라우드 자원을 코드로 만드는 도구) 모듈은 **배포 
 - [ ] [CHANGELOG.md](../CHANGELOG.md) 의 0.1.0 에 날짜를 적고, 마지막 병합까지 반영했다
 - [ ] 알려진 한계가 [open-items](history/open-items.md) 와 맞다
 - [x] 증거금률 값과 확인 날짜가 최신이다([margin-rates](history/margin-rates.md). 2026-12-19 사용자 확인, 다음 점검 2027-01-04. 태그가 그 뒤면 다시 본다)
-- [ ] 알람 사각지대(시작 뒤 체결 0, collector 지표 소실)를 v0.1 전에 다시 본다(open-items)
+- [ ] 알람 사각지대 두 가지(시작 뒤 체결 0, collector 지표 소실)를 v0.1 전에 고쳤다(2026-12-19 사용자 결정, [open-items](history/open-items.md))
 - [ ] 증거금률이 그 달 값이다(`risk/src/main/resources/application.yml`, [margin-rates](history/margin-rates.md))
 
 ## 7. 되돌리기
