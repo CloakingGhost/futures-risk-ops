@@ -153,5 +153,5 @@ def test_replay_target_moves_reads_but_never_writes(monkeypatch):
     with pytest.raises(kube.KubectlError):
         kube._check(["get", "pods", "-n", "margin-watch", "-o", "json"])
     kube._check(["get", "pods", "-n", "margin-watch-replay", "-o", "json"])
-    # 쓰기(실행기)는 대상과 상관없이 실데이터 네임스페이스 상수만 쓴다
+    # 쓰기(실행기)의 네임스페이스는 읽기 대상이 아니라 요청의 구역이 정한다(test_actions_boundary.py)
     assert kube.NAMESPACE == "margin-watch"

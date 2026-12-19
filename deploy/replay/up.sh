@@ -4,7 +4,7 @@
 #   ./deploy/replay/up.sh --data synthetic [--minutes N]      합성 데이터(시험·데모·공개용은 이것만)
 # 하는 일:
 #   1. 노드 메모리 여유가 1.5GiB 미만이면 멈춘다.
-#   2. 네임스페이스·NetworkPolicy·읽기 Role, 무작위 비밀번호의 DB Secret(값은 화면·파일에 남기지 않는다).
+#   2. 네임스페이스·NetworkPolicy·읽기 Role·승인 조치용 쓰기 Role(연습 구역 전용 계정), 무작위 비밀번호의 DB Secret(값은 화면·파일에 남기지 않는다).
 #   3. postgres·collector(profile replay)·risk 를 helm 으로, Toxiproxy·리플레이어를 kubectl 로 올린다. collector·risk 이미지는
 #      실데이터와 같은 GHCR 태그(deploy/gitops/values), 리플레이어는 로컬 이미지(--build 면 빌드해 k3d 에 넣는다).
 #   4. Replay* 알람 규칙(rules.sh, 디스크 기준 = 지금 노드 사용량 + 1GB)을 넣는다.
@@ -66,6 +66,7 @@ echo "node memory: $((used / 1048576))Mi used of $((alloc / 1048576))Mi, free $(
 ckc apply -f "$ROOT/deploy/replay/manifests/namespace.yaml"
 rkc apply -f "$ROOT/deploy/replay/manifests/networkpolicy.yaml"
 rkc apply -f "$ROOT/deploy/replay/manifests/reader-rbac.yaml"
+rkc apply -f "$ROOT/deploy/replay/manifests/operator-rbac.yaml"
 if ! rkc get secret postgres-credentials >/dev/null 2>&1; then
     # 비밀번호는 표준 입력으로만 넘긴다(인자·파일에 남기지 않음). 리플레이 DB 전용이고 네임스페이스와 함께 지워진다
     pw=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')

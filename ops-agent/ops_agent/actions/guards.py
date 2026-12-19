@@ -2,6 +2,8 @@
 
 중단·만료·한 번만·승인자는 executor/service 가 먼저 본다. 여기는 시간·횟수·collector 조건이다.
 횟수는 감사 로그의 'executing' 줄(시험 요청의 dry-run 은 빼고)로 센다. 날짜는 KST.
+연습 구역 요청은 횟수를 따로 센다(연습이 실데이터의 하루 횟수를 쓰지 않게). KIS 와 얽힌 가드 둘(평일 15:55~16:10, collector 하루 1회)은
+연습 구역에 걸지 않는다: 그 collector 는 KIS 에 붙지 않아 일봉도 접근 토큰도 없다.
 """
 
 from __future__ import annotations
@@ -15,12 +17,12 @@ from ops_agent.actions.model import ACTIONS, Request
 from ops_agent.common import KST
 
 
-def _executions(lines: list[dict[str, Any]]) -> list[tuple[datetime, str, str]]:
-    """진짜 실행(dry-run 아님)의 (시각, 조치, 대상)."""
+def _executions(lines: list[dict[str, Any]], env: str) -> list[tuple[datetime, str, str]]:
+    """그 구역에서 진짜 실행(dry-run 아님)한 (시각, 조치, 대상). env 칸이 없는 옛 줄은 실데이터다."""
     out = []
     for item in lines:
         detail = item.get("detail") if isinstance(item.get("detail"), dict) else {}
-        if item.get("event") == "executing" and not detail.get("dry_run"):
+        if item.get("event") == "executing" and not detail.get("dry_run") and detail.get("env", "real") == env:
             out.append((datetime.fromisoformat(item["ts"]), str(detail.get("action")), str(detail.get("target"))))
     return out
 
@@ -60,7 +62,8 @@ def check(request: Request, now: datetime, facts: Facts, lines: list[dict[str, A
     key = (request.action, request.target)
     if key not in ACTIONS:
         return "guard:not_allowed"
-    done = _executions(lines)
+    done = _executions(lines, request.env)
+    uses_kis = request.env == "real"
     if sum(1 for at, _, _ in done if _today(at, now)) >= cfg.max_per_day:
         return "guard:daily_cap"
 
@@ -75,7 +78,7 @@ def check(request: Request, now: datetime, facts: Facts, lines: list[dict[str, A
     # 여기부터 collector
     if not cfg.collector_actions_enabled:
         return "guard:collector_disabled"
-    if in_quiet_window(now, cfg.quiet_windows):
+    if uses_kis and in_quiet_window(now, cfg.quiet_windows):
         return "guard:quiet_window"
     # 되살림은 collector 가 0대일 때라 collector 지표(세션·종가 단일가)가 없다. 그 값을 요구하지 않고 파드 수와 하루 상한만 본다
     if key != ("start", "collector"):
@@ -83,7 +86,7 @@ def check(request: Request, now: datetime, facts: Facts, lines: list[dict[str, A
             return "guard:facts_unavailable"
         if facts.closing_auction:
             return "guard:closing_auction"
-    if ACTIONS[key].starts_collector:
+    if uses_kis and ACTIONS[key].starts_collector:
         starts = sum(1 for at, action, target in done if ACTIONS.get((action, target)) and
                      ACTIONS[(action, target)].starts_collector and _today(at, now))
         if starts >= cfg.collector_starts_per_day:

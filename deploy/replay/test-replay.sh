@@ -40,6 +40,14 @@ grep -q 'threshold: 21000 MB' "$tmp/out" || fail "disk threshold is not usage + 
 grep -q 'get --raw .*query=max%28%20node_filesystem_size_bytes%7Bfstype%21~' "$FAKE_LOG" || fail "disk query is not the real alarm's expression"
 grep -q 'mountpoint%3D%22%2F%22' "$FAKE_LOG" && fail "disk query still uses mountpoint=\"/\""
 
+echo "== the drill write account has no right outside the drill namespace"
+M=$D/manifests/operator-rbac.yaml
+grep -q "apply -f .*/operator-rbac.yaml" "$FAKE_LOG" || fail "operator role not applied"
+[ "$(grep -c "^ *namespace: margin-watch-replay$" $M)" = 4 ] && [ "$(grep -c "^ *namespace:" $M)" = 4 ] || fail "operator-rbac must name only the replay namespace"
+grep -qE "kind: Cluster|secrets|pods" $M && fail "operator-rbac is wider than two deployments"
+diff <(sed -n "/^rules:/,/^---/p" $M) <(sed -n "/^rules:/,/^---/p" deploy/helm/ops-agent-rbac/templates/operator.yaml) \
+    || fail "drill write rules differ from the real ones"
+
 echo "== bad arguments"
 for args in "" "--data" "--data $DATA --speed fast" "--data $tmp/none.csv" "--data README.md"; do
     : > "$FAKE_LOG"

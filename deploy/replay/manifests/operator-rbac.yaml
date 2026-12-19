@@ -1,0 +1,40 @@
+# 연습 구역 전용 쓰기 계정(2026-12-19 사용자 결정: 데모에서 사람이 승인한 조치가 연습 구역에서 실제로 실행된다).
+# 실행기(ops-agent/ops_agent/actions)가 사람이 승인한 연습 요청에만 --as 로 흉내낸다. 토큰을 만들지 않는다.
+# 실데이터용 계정(margin-watch 의 ops-agent-operator)과 이름은 같지만 다른 계정이다. 이 계정은 margin-watch 에 아무 권한이 없고,
+# 실데이터용 계정은 여기에 아무 권한이 없다. 그래서 요청의 구역이 뒤바뀌면 클러스터가 거절한다(test-replay.sh 가 이 파일을 확인한다).
+# 권한은 실데이터용 Role(deploy/helm/ops-agent-rbac/templates/operator.yaml)과 같은 두 규칙뿐이다. 네임스페이스와 함께 지워진다.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ops-agent-operator
+  namespace: margin-watch-replay
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ops-agent-operator
+  namespace: margin-watch-replay
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["risk", "collector"]
+    verbs: ["get", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale"]
+    resourceNames: ["collector"]
+    verbs: ["patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ops-agent-operator
+  namespace: margin-watch-replay
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ops-agent-operator
+subjects:
+  - kind: ServiceAccount
+    name: ops-agent-operator
+    namespace: margin-watch-replay
