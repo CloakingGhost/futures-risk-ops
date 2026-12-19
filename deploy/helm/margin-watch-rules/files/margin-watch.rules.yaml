@@ -4,8 +4,7 @@
 # 하지 않는 것(사용자 결정, docs 계획 11-1):
 #   - 접속키(토큰) 만료 알람: 연결이 이어지는 동안 만료 시각을 지나도 문제가 아니고, 사용자가 따로 알림을 받는다.
 #   - 마감 뒤 10초 알람: 마감 뒤 10초는 세션이 닫혔는데 구독 중인 정상 상태라서 이상으로 보지 않는다.
-# 알람이 없는 것: collector 가 아예 죽어서 지표가 사라지면 아래 규칙은 값이 없어 울리지 않는다. 그 경우는 스택 기본 알람
-# TargetDown(ServiceMonitor 가 켜져 있을 때)과 PodRestartingRepeatedly 가 본다.
+# collector 가 아예 없어지면 앱 지표가 사라지므로, ① 은 쿠버네티스가 내보내는 파드 수(kube_deployment_*)도 함께 본다(2026-12-19).
 #
 # 네임스페이스(U6, 2026-12-15): 앱 지표는 모두 namespace="margin-watch" 로 묶는다. 리플레이 환경(margin-watch-replay)이
 # 같은 차트로 떠서 job="collector" 가 같기 때문이다. 이 조건이 없으면 리플레이 값이 실데이터 알람에 합쳐지거나 실데이터
@@ -14,34 +13,50 @@
 groups:
   - name: margin-watch.collector
     rules:
-      # ① 장중 체결 수신 중단.
-      #   조건: 세션이 열려 있고(collector_market_session_open{namespace="margin-watch"} == 1), 체결을 한 번이라도 받았고(0 은 '아직 없음'),
-      #         마지막 체결 수신 뒤 120초가 지났고, 종가 단일가 구간이 아니다.
+      # ① 수집 중단. 아래 셋 가운데 하나(2026-12-19 에 뒤의 둘을 더했다. 알람 8개는 그대로다).
+      #   (1) 세션이 열려 있고(collector_market_session_open{namespace="margin-watch"} == 1), 마지막 체결 수신 뒤 120초가 지났고, 종가 단일가 구간이 아니다.
+      #   (2) 세션이 열려 있는데 시작한 뒤 체결을 한 번도 받지 못했다(타임스탬프 0). KIS 접속·구독 실패가 여기에 걸린다.
+      #       값($value)은 -1 로 두어 설명 글을 가른다.
+      #   (3) collector 에 준비된 파드가 3분 내내 하나도 없다. 장 시간과 상관없다(collector 는 늘 켜 두고 접속 시간은 스스로 가른다).
+      #       앱 지표가 없어도 되도록 쿠버네티스 지표를 본다. 3분 전 값도 0 이어야 하므로 클러스터를 막 켠 직후의 빈 구간은 세지 않는다.
+      #       for 2m 과 합쳐 0대가 된 지 5분쯤 뒤에 알린다. 일부러 끈 경우에도 울린다.
       #   종가 단일가는 체결이 없어도 정상이다(docs/metrics.md). 시각을 여기에 적지 않고 collector 가 세션 캘린더로 계산한
       #   collector_closing_auction 을 쓴다. 고정 시각(15:35~15:45)으로 뺐을 때 마감이 16:45 인 2026-11-19 수능일에 오탐이 났다.
       #   신호가 없으면(옛 collector 이미지) 막지 않고 울린다. 그래서 collector 를 먼저 올리고 규칙을 나중에 올린다(되돌릴 때는 규칙 먼저).
       #   구간은 [시작, 마감) 이다(마감 정각에 종가 체결이 온다).
-      #   값($value)은 마지막 체결 뒤 지난 초다(첫 항이 왼쪽이라 그 값이 남는다).
+      #   (1) 의 값($value)은 마지막 체결 뒤 지난 초다(첫 항이 왼쪽이라 그 값이 남는다).
       #   for 2m: 종가 단일가가 끝나는 정각에는 구간 제외가 풀리는데 첫 체결이 지표에 반영되기까지 스크레이프 간격(30초)만큼 걸린다.
       #           그 사이 잠깐 참이 되는 것을 걸러 낸다. 수신 중단은 120초 + 2분 = 4분쯤 뒤에 알린다.
       #   한산한 야간에 76~85초 공백이 나는 것은 120초 아래라서 알리지 않는다.
       - alert: CollectorNoTradeInSession
         expr: |
           (
-              (time() - collector_last_trade_received_timestamp_seconds{namespace="margin-watch"}) > 120
-            and
-              collector_last_trade_received_timestamp_seconds{namespace="margin-watch"} > 0
+              (
+                  (
+                      (time() - collector_last_trade_received_timestamp_seconds{namespace="margin-watch"}) > 120
+                    and
+                      collector_last_trade_received_timestamp_seconds{namespace="margin-watch"} > 0
+                  )
+                or
+                  (collector_last_trade_received_timestamp_seconds{namespace="margin-watch"} == 0) - 1
+              )
             and
               collector_market_session_open{namespace="margin-watch"} == 1
           )
           unless on(job, instance)
           collector_closing_auction{namespace="margin-watch"} == 1
+          or
+          max by (namespace, deployment) (
+              max_over_time(kube_deployment_status_replicas_available{namespace="margin-watch", deployment="collector"}[3m]) < 1
+            and
+              kube_deployment_status_replicas_available{namespace="margin-watch", deployment="collector"} offset 3m < 1
+          )
         for: 2m
         labels:
           severity: critical
         annotations:
-          summary: "장중인데 체결이 들어오지 않는다"
-          description: "{{ $labels.job }} ({{ $labels.instance }}) 가 세션이 열려 있는데 마지막 체결을 받은 지 {{ $value | humanizeDuration }} 가 지났다. 종가 단일가 구간(collector_closing_auction)은 뺐다."
+          summary: "{{ if $labels.deployment }}collector 가 떠 있지 않다{{ else }}장중인데 체결이 들어오지 않는다{{ end }}"
+          description: "{{ if $labels.deployment }}collector 에 준비된 파드가 약 5분 동안 하나도 없다(장 시간과 상관없다). 일부러 끈 것이 아니면 되살린다.{{ else if lt $value 0.0 }}{{ $labels.job }} ({{ $labels.instance }}) 가 세션이 열려 있는데 시작한 뒤 체결을 한 번도 받지 못했다. collector_ws_state 가 SUBSCRIBED 가 아니면 KIS 접속·구독 문제이고, SUBSCRIBED 면 시장이 멈췄는지 본다.{{ else }}{{ $labels.job }} ({{ $labels.instance }}) 가 세션이 열려 있는데 마지막 체결을 받은 지 {{ $value | humanizeDuration }} 가 지났다. 종가 단일가 구간(collector_closing_auction)은 뺐다.{{ end }}"
 
       # ② 적재 지연 p95. 체결 수신부터 tick_trade 배치 INSERT 가 끝날 때까지(배치 대기 최대 약 0.2초 포함)의 95번째 백분위가 1초를 넘는다.
       #   히스토그램 칸 경계에 1초가 있어서 칸 안 보간 오차가 이 기준에서 가장 작다. 체결이 없으면 rate 가 0 이라 NaN 이고 알리지 않는다.

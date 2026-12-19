@@ -37,7 +37,7 @@ def test_report_shows_origin_and_step():
 
 def test_prompt_lists_numbered_runbook_steps_for_the_alerts():
     steps = prompt.runbook_steps("CollectorNoTradeInSession")
-    assert [s[:2] for s in steps] == ["1.", "2.", "3."]  # 저장소의 실제 런북 ① 조치 절
+    assert [s[:2] for s in steps] == ["1.", "2.", "3.", "4."]  # 저장소의 실제 런북 ① 조치 절
     text = prompt.build((ALERT,), START, 30)
     assert "## 런북 조치: CollectorNoTradeInSession" in text and steps[0] in text
     assert "runbook_step" in text and "not_incident" in text

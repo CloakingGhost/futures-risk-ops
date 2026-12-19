@@ -5,8 +5,8 @@
 ## 1. 시험과 CI
 
 - [ ] 태그를 달 커밋에서 `ci` 가 녹색이다: `gh run list --branch main --limit 3`
-- [ ] 같은 커밋에서 PC 로도 통과한다: `./gradlew test`(건너뛴 시험 0), `./ops-agent/check.sh`, `./chaos/test-chaos.sh`, `./deploy/replay/check.sh`, `./deploy/helm/check.sh`
-- [ ] 리플레이 회귀 확인: 합성 파일을 연습 구역에서 다시 흘려 collector 가 적재한 건수가 파일 건수와 같다([deploy/replay/README.md](../deploy/replay/README.md)). 장 닫힌 때만
+- ~~같은 커밋에서 PC 로도 통과한다~~ → `ci` 가 같은 시험을 모두 돌리므로 PC 에서 따로 확인하지 않는다(2026-12-19 사용자 결정)
+- [ ] (마지막 리플레이 뒤에 `collector/`·`db/`·`replayer/` 의 코드가 바뀐 경우만) 리플레이 회귀 확인: 합성 파일을 연습 구역에서 다시 흘려 collector 가 적재한 건수가 파일 건수와 같다([deploy/replay/README.md](../deploy/replay/README.md)). 장 닫힌 때만. 2026-12-19 현재 바뀐 코드 없음
 - [ ] `.trivyignore` 예외의 만료일이 지나지 않았다
 
 ## 2. 비밀값과 실제 시세 (전체 이력)
@@ -18,20 +18,20 @@
   ```
 - [ ] 위 목록의 파일은 첫 줄이 `# synthetic` 이거나, 코드가 만든 값임을 설명할 수 있다
 - [ ] 문서·운영 기록에 실제 가격·거래량 값이 없다(시각·건수·비율만). `docs/` 를 사람이 훑는다
-- [ ] 문서에 개인 경로·이메일·계좌번호·Slack ID 가 없다
+- [ ] 문서에 개인 경로·이메일·계좌번호·Slack ID 가 없다. 2026-12-19 지금 문서는 패턴 검색으로 확인해 개인 경로 4곳을 지웠다(옛 커밋 이력에는 남아 있다). 계좌번호는 사람이 본다
 
 ## 3. 저장소 기본 파일
 
 - [ ] [LICENSE](../LICENSE)(Apache-2.0)
 - [ ] [README](../README.md) 의 면책 문구(투자 조언 아님, 결과 책임 없음, 주문 기능 없음)
 - [x] [SECURITY.md](../SECURITY.md) 가 있고, GitHub 저장소의 **Private vulnerability reporting 이 켜져 있다**(Settings → Code security). 2026-12-19: 처음엔 꺼져 있었고, 같은 날 사용자가 켠 것을 확인했다(`enabled: true`)
-- [ ] SECURITY.md 의 답변 기간 빈칸을 채웠거나, 비워 두기로 정했다
+- [x] SECURITY.md 의 답변 기간 빈칸을 채웠거나, 비워 두기로 정했다 → 처음 답변 2일, 수정 7일(2026-12-19 사용자 결정)
 
 ## 4. 빠른 시작 실제 확인
 
 2026-12-19 개발 PC 에서 README 의 compose 명령을 따로 만든 프로젝트 이름으로 돌렸다: 54초 뒤 모든 서비스가 정상이 됐고, risk API 두 호출이 200 이었다(합성 시세). 이미지·의존성 캐시가 있는 PC 라 새 환경 확인을 대신하지 않는다.
 
-- [ ] 처음 보는 환경(Codespaces)에서 README 만 보고 1단계 성공: [install-test.md](install-test.md). 2026-12-19 시험은 **Dockerfile 을 고친 뒤** 성공했다([기록](ops-log/2026-12-19-u9-codespaces-install.md)). 태그 전에 고친 판으로 새 Codespace 에서 처음부터 한 번 더 확인한다
+- [x] 처음 보는 환경(Codespaces)에서 README 만 보고 1단계 성공: [install-test.md](install-test.md). 2026-12-19 첫 시험은 Dockerfile 을 고친 뒤 성공했고, 같은 날 병합된 `main`(ae23d42)에서 다시 해 약 10분에 막힘 없이 성공했다(사용자 보고, [기록](ops-log/2026-12-19-u9-codespaces-install.md)). 그 뒤 설치 절차(compose·Dockerfile·README 빠른 시작)가 바뀌면 다시 한다
 - [x] 걸린 시간과 막힌 곳을 기록하고 고쳤다(README 는 고칠 문장 없음, Dockerfile 수정)
 - [x] (선택) 2단계 k3d + Helm 이 되는 데까지 기록했다(6번까지 성공)
 
@@ -59,8 +59,9 @@ Terraform(클라우드 자원을 코드로 만드는 도구) 모듈은 **배포 
 
 - [ ] [CHANGELOG.md](../CHANGELOG.md) 의 0.1.0 에 날짜를 적고, 마지막 병합까지 반영했다
 - [ ] 알려진 한계가 [open-items](history/open-items.md) 와 맞다
-- [ ] 증거금률 값과 확인 날짜가 최신이다([margin-rates](history/margin-rates.md). 2026-12-07 점검 기록이 2026-12-19 현재 없다)
-- [ ] 알람 사각지대(시작 뒤 체결 0, collector 지표 소실)를 v0.1 전에 다시 본다(open-items)
+- [x] 증거금률 값과 확인 날짜가 최신이다([margin-rates](history/margin-rates.md). 2026-12-19 사용자 확인, 다음 점검 2027-01-04. 태그가 그 뒤면 다시 본다)
+- [x] 알람 사각지대 두 가지(시작 뒤 체결 0, collector 지표 소실)를 v0.1 전에 고쳤다(2026-12-19, 알람 ①. [open-items](history/open-items.md))
+- [ ] collector 0대 알람 → AI 되살림 제안 → 승인 → 켜짐을 실제 클러스터에서 한 번 확인했다
 - [ ] 증거금률이 그 달 값이다(`risk/src/main/resources/application.yml`, [margin-rates](history/margin-rates.md))
 
 ## 7. 되돌리기
