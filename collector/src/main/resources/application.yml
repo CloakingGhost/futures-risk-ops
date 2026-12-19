@@ -4,7 +4,7 @@ spring:
   datasource:
     # compose 에서는 SPRING_DATASOURCE_URL 로 DB 컨테이너 주소를 넣는다
     url: jdbc:postgresql://localhost:5432/futures_risk_ops
-    # DB 계정도 코드에 두지 않는다. 환경변수가 없으면 시작할 때 실패한다.
+    # DB 계정도 코드에 두지 않는다. 환경변수가 없으면 시작할 때 실패한다(EnvironmentCheck).
     username: ${POSTGRES_USER}
     password: ${POSTGRES_PASSWORD}
   flyway:

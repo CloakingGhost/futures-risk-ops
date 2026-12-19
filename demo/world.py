@@ -140,8 +140,10 @@ class FakeWorld:
 
     fake = True
     ALERT_AFTER, REPORT_AFTER, APPROVE_AFTER, RECOVER_AFTER, CLOSE_AFTER = 8, 8, 6, 5, 12
+    FIX_AFTER = 12  # 사람이 보고를 읽고 설정을 고치는 데 걸린 것으로 치는 시간
     # 장애 -> (알람, 원인, 제안, 런북 조치 번호)
     STORY = {
+        "env-break.sh": ("CollectorNoTradeInSession", "SPRING_DATASOURCE_URL 의 DB 호스트 이름이 잘못돼 시작하다 죽는다", "", 5),
         "collector-stop.sh": ("CollectorNoTradeInSession", "collector 레플리카가 0 이라 파드가 없다", "start", 4),
         "config-break.sh": ("PodRestartingRepeatedly", "잘못된 설정 배포: 캘린더에 closing_auction_minutes 가 없어 시작 검사에서 실패", "stop", 2),
         "disk-fill.sh": ("NodeDiskUsageHigh", "큰 임시 파일이 노드 디스크를 채웠다", "", 1),
@@ -178,7 +180,7 @@ class FakeWorld:
 
     def replicas(self) -> tuple[int, int] | None:
         self._approved()
-        down = self.down_at is not None and self.script in ("collector-stop.sh", "config-break.sh")
+        down = self.down_at is not None and self.script in ("collector-stop.sh", "config-break.sh", "env-break.sh")
         if not down or self._passed(self.up_at, self.RECOVER_AFTER):
             return 1, 1
         return 0, 0 if self.script == "collector-stop.sh" and self.up_at is None else 1
@@ -202,12 +204,16 @@ class FakeWorld:
             f"[AI 분석] {name} (화면 시험용으로 지어낸 글)\n*요약* {cause}.\n*지금 상태* 계속됨\n*구분* 내부\n*원인 후보*\n"
             f"1. {cause} (확신도 높음)\n> [k8s] 지어낸 근거 한 줄\n*확인하지 못한 것*\n• 누가 바꿨는지\n"
             f"*런북* <https://example.invalid/runbook|{name}> 조치 {step}\n_AI 가 만든 분석이다. 조치 전에 사람이 확인한다._")
+        fix = {"setting": "", "fix": ""}
+        if self.script == "env-break.sh" and self.proposes:
+            fix = {"setting": "SPRING_DATASOURCE_URL", "fix": "DB 주소의 호스트 이름이 틀렸다. 실제 DB 서비스 이름과 맞춰 본다(지어낸 글)"}
+            message = message.replace("*런북*", f"*사람이 고칠 것* {fix['setting']}: {fix['fix']}\n*런북*")
         proposal = {"action": action, "target": "collector" if action else "", "dropped": ""} if self.proposes else {"action": "", "target": "", "dropped": ""}
         return [{"alerts": [name], "status": "ok", "target": "replay", "starts_at": start.isoformat(),
                  "posted_at": (start + timedelta(seconds=self.REPORT_AFTER)).isoformat(),
                  "first_report_seconds": float(self.REPORT_AFTER), "causes": [cause],
                  "origin": "external" if self.script == "ws-kill.sh" else "internal", "runbook": name, "runbook_step": step,
-                 "proposal": proposal, "message": message}]
+                 "proposal": proposal, "manual_fix": fix, "message": message}]
 
     def closings(self) -> list[dict[str, Any]]:
         if not self.up_at or not self.records() or self.alerts() or not self._passed(self.up_at, self.RECOVER_AFTER + self.CLOSE_AFTER):
@@ -228,6 +234,8 @@ class FakeWorld:
             self.script, self.down_at, self.up_at, self.asked = args[0], self.clock(), None, None
             if self.script == "ws-kill.sh":
                 self.up_at = self.clock() + timedelta(seconds=3)
+            if self.script == "env-break.sh":
+                self.up_at = self.clock() + timedelta(seconds=self.ALERT_AFTER + self.REPORT_AFTER + self.FIX_AFTER)
         return 0, "fake"
 
     def propose(self, action: str, target: str, why: str, drill: bool) -> bool:

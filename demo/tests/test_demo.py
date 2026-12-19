@@ -49,7 +49,40 @@ def states(engine: Engine) -> list[str]:
 
 # ---- 여섯 단계
 
-def test_main_scene_recovers_by_the_approved_action_alone():
+def test_main_scene_names_the_setting_and_a_person_fixes_it():
+    """D2: 승인 단계가 없다. AI 는 고칠 환경변수를 짚고, 사람이 화면 밖에서 고치면 체결이 돌아온 것을 보고 복구로 친다."""
+    clock, world, engine = make()
+    advance(clock, engine, 9)
+    assert next(iter(pipeline.BUTTONS)) == "D2"
+    engine.inject("D2")
+    world.up_at = None                            # 사람이 아직 고치지 않았다
+    advance(clock, engine, 24)
+    shot = engine.snapshot()
+    assert states(engine) == ["done", "done", "done", "done", "turn", "wait"]
+    assert shot["steps"][3]["title"] == "해결 안내" and "SPRING_DATASOURCE_URL" in shot["steps"][3]["text"]
+    assert shot["guide"]["setting"] == "SPRING_DATASOURCE_URL" and shot["guide"]["fix"]
+    assert shot["proposal"] is None and not shot["run"]["can_revert"] and world.asked is None
+    assert shot["collector"] == {"tone": "no", "text": "수집기 0/1 · 켜지지 못함"}
+    for press, why in ((engine.revert, "직접 고쳐"), (engine.request_approval, "제안이 없다")):
+        with pytest.raises(Refused, match=why):
+            press()
+    assert {r["label"]: r["verdict"] for r in shot["score"]} == {
+        "탐지 시간": "pass", "첫 보고 시간": "pass", "원인 1순위": "hit", "런북 단계": "hit", "내부·외부 구분": "hit", "승인 없는 변경": "pass"}
+    world.up_at = clock.now                       # 사람이 고쳤다
+    advance(clock, engine, 18)
+    assert states(engine)[:5] == ["done"] * 5 and "알람부터" in engine.snapshot()["steps"][4]["text"]
+    advance(clock, engine, 15)
+    assert states(engine) == ["done"] * 6
+
+
+def test_human_fix_never_sends_an_approval_request_even_if_ai_proposes():
+    run = pipeline.Run("demo-1", "D2", Clock().now, inject_end=Clock().now, alert_start=Clock().now, record={
+        "status": "ok", "proposal": {"action": "stop", "target": "collector", "dropped": ""}, "manual_fix": {"setting": "", "fix": ""}})
+    assert run.proposal is None and run.guide is None and not run.can_request
+    assert pipeline.steps(run, Clock().now)[3]["state"] == "skip"
+
+
+def test_approval_scene_recovers_by_the_approved_action_alone():
     """D1: 사람이 하는 일은 승인뿐이다. 승인하면 실행기가 정말로 켜고, 가격·알람·종료 보고가 저절로 따라온다."""
     clock, world, engine = make()
     advance(clock, engine, 9)
@@ -164,9 +197,9 @@ def test_disk_fault_keeps_the_price_and_ends_when_cleared():
 
 def test_demo_scenario_has_the_same_shape_as_the_evaluation_ones():
     assert set(pipeline.RECOVERY) == set(pipeline.BUTTONS) == set(pipeline.SCENARIOS)
-    assert "D1" not in pipeline.ALL_SCENARIOS           # 평가 10종은 그대로다
-    assert set(pipeline.D1) == set(pipeline.ALL_SCENARIOS["I1"])
-    assert set(pipeline.D1_ANSWER) == set(pipeline.ANSWERS["I1"])
+    assert not {"D1", "D2"} & set(pipeline.ALL_SCENARIOS)  # 평가 10종은 그대로다
+    assert set(pipeline.D1) == set(pipeline.D2) == set(pipeline.ALL_SCENARIOS["I1"])
+    assert set(pipeline.D1_ANSWER) == set(pipeline.D2_ANSWER) == set(pipeline.ANSWERS["I1"])
     for scn in pipeline.SCENARIOS.values():
         assert (DEMO.parent / "chaos" / scn["inject"][0]).is_file()
 

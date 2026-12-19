@@ -41,6 +41,7 @@ public class CollectorApplication {
     private static final Logger LOG = LoggerFactory.getLogger(CollectorApplication.class);
 
     public static void main(String[] args) {
+        EnvironmentCheck.check(System.getenv());
         SpringApplication.run(CollectorApplication.class, args);
     }
 

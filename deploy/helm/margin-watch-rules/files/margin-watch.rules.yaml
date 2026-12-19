@@ -1,4 +1,4 @@
-# 마진워치 알람 8개(Day 9. ① 은 기다리는 시간이 달라 규칙이 둘이다). promtool 형식(groups:)이다. helm 차트가 이 파일을 PrometheusRule 의 spec 으로 감싼다.
+# 마진워치 알람 8개(Day 9. ① 은 기다리는 시간이 달라 규칙이 셋이다). promtool 형식(groups:)이다. helm 차트가 이 파일을 PrometheusRule 의 spec 으로 감싼다.
 # 시험: deploy/monitoring/tests/margin-watch.rules.test.yaml (deploy/monitoring/check.sh 가 돌린다).
 #
 # 하지 않는 것(사용자 결정, docs 계획 11-1):
@@ -27,6 +27,20 @@ groups:
         annotations:
           summary: "collector 가 꺼져 있다(0대)"
           description: "collector 가 0대로 내려가 시세를 받지 못한다(장 시간과 상관없이 알린다). 일부러 끈 것이 아니면 되살린다."
+
+      # ① 수집 중단 가운데 '시작 실패 되풀이': collector 가 시작하다 죽기를 되풀이하거나(CrashLoopBackOff), Secret 에
+      #   키가 없어 컨테이너를 만들지 못한다(CreateContainerConfigError). 기다리지 않고 알린다.
+      #   정상 배포·재시작에서는 나오지 않는 상태다. 잘못된 설정이면 저절로 낫지 않으므로 사람이 고쳐야 한다(2026-12-19 사용자 결정).
+      #   다시 시작해 보는 몇 초 동안은 이 상태가 잠깐 사라진다. 그때마다 풀렸다 울리지 않게 keep_firing_for 로 1분 잡아 둔다.
+      - alert: CollectorNoTradeInSession
+        expr: max by (namespace, container) (kube_pod_container_status_waiting_reason{namespace="margin-watch", container="collector", reason=~"CrashLoopBackOff|CreateContainerConfigError"}) == 1
+        keep_firing_for: 1m
+        labels:
+          severity: critical
+          reason: crashloop
+        annotations:
+          summary: "collector 가 시작하지 못하고 되풀이해 죽는다"
+          description: "collector 가 시작하다 죽기를 되풀이하거나(CrashLoopBackOff) 설정이 없어 컨테이너를 만들지 못해(CreateContainerConfigError) 시세를 받지 못한다. 다시 띄워서는 낫지 않는다. 종료 직전 로그와 환경변수를 보고 잘못된 설정을 고친다."
 
   - name: margin-watch.collector
     rules:
@@ -68,6 +82,8 @@ groups:
           )
           unless on (namespace, deployment)
           kube_deployment_spec_replicas{namespace="margin-watch", deployment="collector"} == 0
+          unless on (namespace)
+          max by (namespace) (kube_pod_container_status_waiting_reason{namespace="margin-watch", container="collector", reason=~"CrashLoopBackOff|CreateContainerConfigError"}) == 1
         for: 2m
         labels:
           severity: critical

@@ -197,7 +197,7 @@ class Engine:
             if run.reverting or run.reverted:
                 raise Refused("이미 복구했다")
             if not run.can_revert:
-                raise Refused("이 장애는 승인한 조치로 복구한다")
+                raise Refused("이 장애는 사람이 설정을 직접 고쳐 복구한다" if run.recovery == "human" else "이 장애는 승인한 조치로 복구한다")
             run.reverting, run.revert_error, run.revert_start = True, "", self.clock()
 
         def job() -> None:
@@ -280,6 +280,7 @@ class Engine:
                 "report": report_lines(redact(str(run.record.get("message", "")))) if record_ok else [],
                 "proposal": ({"text": ACTION_KO[run.proposal], "can_request": run.can_request, "real": run.recovery == "approve"}
                              if record_ok and run.proposal else None),
+                "guide": {k: redact(v) for k, v in run.guide.items()} if record_ok and run.guide else None,
                 "closing": report_lines(redact(str(run.closing.get("message", "")))) if shown and run and run.closing else [],
                 "score": run_score(run) if shown else [],
                 "rounds": self.rounds,
