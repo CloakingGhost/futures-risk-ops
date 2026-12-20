@@ -419,7 +419,7 @@ def test_request_ignores_real_requests(tmp_path, monkeypatch):
 
 
 def test_code_has_no_write_to_the_real_namespace():
-    code = "\n".join(p.read_text(encoding="utf-8") for p in [*DEMO.glob("*.py"), DEMO / "run.sh"])
+    code = "\n".join(p.read_text(encoding="utf-8") for p in [*DEMO.glob("*.py"), DEMO / "run.sh", DEMO / "run.cmd"])
     assert not re.search(r"""["']margin-watch["']""", code)
     assert "run_kubectl_operator" not in code
     for verb in ("apply", "patch", "delete", "scale", "exec", "rollout", "annotate"):
@@ -536,3 +536,13 @@ def test_page_never_builds_html_from_data():
     for word in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval("):
         assert word not in page
     assert " style=" not in page          # CSP 가 막는 인라인 스타일
+
+
+def test_windows_launcher_matches_run_sh():
+    text = (DEMO / "run.cmd").read_bytes()
+    assert text.isascii()  # cmd 는 콘솔 코드 페이지로 읽어서 한글이 있으면 깨진다
+    code = text.decode("ascii")
+    assert '--project "%ROOT%\\ops-agent" python "%ROOT%\\demo\\server.py" %*' in code
+    for name in ("CHAOS_BASH", "PYTHONDONTWRITEBYTECODE=1", "PYTHONUTF8=1"):
+        assert name in code
+
