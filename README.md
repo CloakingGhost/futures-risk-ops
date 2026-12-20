@@ -57,59 +57,36 @@ AI 가 읽는 도구(MCP)의 기능, 모델, 연결하고 직접 써 보는 방�
 
 ## 전체 구조
 
+모두 내 PC 에서 돈다. 밖에 있는 것은 KIS, Slack, Claude 모델이다. 보기 쉽게 두 장으로 나눴다.
+
+**수집과 관측**
+
 ```mermaid
-flowchart LR
-  KIS[KIS Open API<br/>웹소켓·REST]
-  subgraph PC["내 PC"]
-    subgraph K3D["k3d 클러스터"]
-      subgraph APP["margin-watch"]
-        C[collector]
-        DB[(PostgreSQL)]
-        K[risk API]
-        B[pg-backup<br/>매일 06:30]
-      end
-      subgraph MONNS["monitoring"]
-        PR[Prometheus]
-        LO[Loki ← Alloy]
-        AM[Alertmanager]
-        G[Grafana]
-      end
-    end
-    R[AI 응답기]
-    CL[Claude<br/>claude -p]
-    subgraph MCPS["MCP 서버 (stdio, 읽기 전용)"]
-      MP[mw-prometheus]
-      ML[mw-loki]
-      MK[mw-k8s]
-    end
-    X[승인 실행기]
-    BK[PC 백업 복사본<br/>매일 16:15]
-  end
-  SL[Slack]
-  U((사람))
-  KIS --> C
-  C --> DB
-  K --> DB
-  DB --> B --> BK
-  C -->|지표| PR
-  K -->|지표| PR
-  APP -.->|로그| LO
-  PR --> AM --> SL
-  PR --> G
-  LO --> G
-  AM --> R
-  R -->|조사 시킴| CL
-  CL --> MP & ML & MK
-  MP -.->|읽기만| PR
-  ML -.->|읽기만| LO
-  MK -.->|읽기만| APP
-  U -.->|직접 물어볼 때| CL
-  R --> SL
-  R -->|제안| X
-  X <-->|승인 요청·버튼| SL
-  X -->|승인된 조치만| APP
-  U <--> SL
-  U --> G
+flowchart TB
+  KIS[KIS Open API] --> C[collector]
+  C --> DB[(PostgreSQL)]
+  DB --> K[risk API]
+  DB --> B[pg-backup 06:30] --> BK[PC 복사 16:15]
+  C & K -->|지표| PR[Prometheus]
+  C & K & DB -.->|로그| LO[Alloy → Loki]
+  PR & LO --> G[Grafana]
+  PR --> AM[Alertmanager] --> SL[Slack #alerts]
+```
+
+**AI 조사와 조치**
+
+```mermaid
+flowchart TB
+  AM[Alertmanager] --> R[AI 응답기]
+  R --> CL[Claude<br/>claude -p]
+  U((사람)) -.->|직접 물을 때| CL
+  CL --> MCP["MCP 서버 3개 (읽기 전용)<br/>mw-prometheus · mw-loki · mw-k8s"]
+  MCP -.->|읽기| OBS[지표·로그·파드 상태]
+  R -->|보고| SL[Slack]
+  R -->|제안| X[승인 실행기]
+  U -->|승인| SL
+  SL <--> X
+  X -->|승인된 조치만| APP[collector · risk]
 ```
 
 MCP 서버는 네트워크 서버가 아니다. Claude 가 필요할 때 PC 에서 띄우고 끝나면 꺼지며, 여는 포트가 없다([docs/mcp.md](docs/mcp.md)).
