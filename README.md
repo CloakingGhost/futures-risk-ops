@@ -53,6 +53,8 @@ flowchart TD
 - 설정 오류(환경변수 오타 등)는 어느 변수를 확인해야 하는지까지만 알려 주고, 값은 사람이 고친다.
 - 해석은 틀릴 수 있다. 조치 전에 사람이 런북의 확인 명령으로 확인한다.
 
+AI 가 읽는 도구(MCP)의 기능, 모델, 연결하고 직접 써 보는 방법은 **[docs/mcp.md](docs/mcp.md)**.
+
 ## 전체 구조
 
 ```mermaid
@@ -124,7 +126,7 @@ flowchart LR
 | 시험 | JUnit, Testcontainers, pytest, Toxiproxy(연습 구역) |
 | 실행 환경 | Docker Compose, k3d(k3s v1.32.5), Helm |
 | 관측 | Prometheus·Alertmanager·Grafana(kube-prometheus-stack 92.18.0), Loki 7.5.0, Alloy 1.15.0 |
-| AI | Claude Code(`claude -p`), MCP 읽기 서버 3개(지표·로그·쿠버네티스) |
+| AI | Claude Code(`claude -p`), MCP 읽기 서버 3개(지표·로그·쿠버네티스, [docs/mcp.md](docs/mcp.md)) |
 | 배포 | GitHub Actions, GHCR, Argo CD 3.4.16(core), gitleaks, Trivy |
 | 알림·승인 | Slack(Incoming Webhook, Socket Mode) |
 
