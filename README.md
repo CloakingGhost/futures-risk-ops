@@ -75,7 +75,13 @@ flowchart LR
         G[Grafana]
       end
     end
-    R[AI 응답기<br/>claude -p + MCP]
+    R[AI 응답기]
+    CL[Claude<br/>claude -p]
+    subgraph MCPS["MCP 서버 (stdio, 읽기 전용)"]
+      MP[mw-prometheus]
+      ML[mw-loki]
+      MK[mw-k8s]
+    end
     X[승인 실행기]
     BK[PC 백업 복사본<br/>매일 16:15]
   end
@@ -92,9 +98,12 @@ flowchart LR
   PR --> G
   LO --> G
   AM --> R
-  R -.->|읽기만| PR
-  R -.->|읽기만| LO
-  R -.->|읽기만| APP
+  R -->|조사 시킴| CL
+  CL --> MP & ML & MK
+  MP -.->|읽기만| PR
+  ML -.->|읽기만| LO
+  MK -.->|읽기만| APP
+  U -.->|직접 물어볼 때| CL
   R --> SL
   R -->|제안| X
   X <-->|승인 요청·버튼| SL
@@ -102,6 +111,8 @@ flowchart LR
   U <--> SL
   U --> G
 ```
+
+MCP 서버는 네트워크 서버가 아니다. Claude 가 필요할 때 PC 에서 띄우고 끝나면 꺼지며, 여는 포트가 없다([docs/mcp.md](docs/mcp.md)).
 
 배포는 따로 흐른다.
 
