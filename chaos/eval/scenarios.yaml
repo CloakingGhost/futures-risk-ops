@@ -58,7 +58,8 @@ scenarios:
     inject: [config-break.sh]
     revert: [config-break.sh, --revert]
     hold_minutes: null
-    expect: [PodRestartingRepeatedly]
+    # ① 의 '시작하다 죽기' 규칙이 ⑦ 보다 먼저 울리고, 응답기는 그것만 조사한다(2026-12-19 부터). 어느 쪽이든 탐지로 본다
+    expect: [CollectorNoTradeInSession, PodRestartingRepeatedly]
     detect_max_minutes: 3
   E1:
     title: 연결은 살아 있는데 체결이 안 옴

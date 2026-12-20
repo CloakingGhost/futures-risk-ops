@@ -324,7 +324,9 @@ def test_script_refusal_is_shown_as_is(code):
 
 
 def test_one_fault_at_a_time_and_alert_must_clear():
-    clock, _, engine = make()
+    clock, world, engine = make()
+    # 실제 I1 은 ① '체결 없음' 알람이 먼저 난다. ⑦ 만 남은 때는 잠그지 않는다
+    world.STORY = {**world.STORY, "config-break.sh": ("CollectorNoTradeInSession", "캘린더에 필수 키가 없다", "", 5)}
     engine.poll()
     engine.inject("I1")
     with pytest.raises(Refused, match="복구되지"):
@@ -419,7 +421,7 @@ def test_request_ignores_real_requests(tmp_path, monkeypatch):
 
 
 def test_code_has_no_write_to_the_real_namespace():
-    code = "\n".join(p.read_text(encoding="utf-8") for p in [*DEMO.glob("*.py"), DEMO / "run.sh"])
+    code = "\n".join(p.read_text(encoding="utf-8") for p in [*DEMO.glob("*.py"), DEMO / "run.sh", DEMO / "run.cmd"])
     assert not re.search(r"""["']margin-watch["']""", code)
     assert "run_kubectl_operator" not in code
     for verb in ("apply", "patch", "delete", "scale", "exec", "rollout", "annotate"):
@@ -536,3 +538,46 @@ def test_page_never_builds_html_from_data():
     for word in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval("):
         assert word not in page
     assert " style=" not in page          # CSP 가 막는 인라인 스타일
+
+
+def test_windows_launcher_matches_run_sh():
+    text = (DEMO / "run.cmd").read_bytes()
+    assert text.isascii()  # cmd 는 콘솔 코드 페이지로 읽어서 한글이 있으면 깨진다
+    code = text.decode("ascii")
+    assert '--project "%ROOT%\\ops-agent" python "%ROOT%\\demo\\server.py" %*' in code
+    for name in ("CHAOS_BASH", "PYTHONDONTWRITEBYTECODE=1", "PYTHONUTF8=1"):
+        assert name in code
+
+
+def test_config_fault_shows_the_report_of_the_crash_loop_alert():
+    # 실제 순서(2026-12-20 연습 구역): ① '시작하다 죽기' 알람이 먼저 울리고 응답기는 그 알람으로만 보고한다(⑦ 은 건너뛴다)
+    clock, world, engine = make()
+    world.STORY = {**world.STORY, "config-break.sh": ("CollectorNoTradeInSession", "캘린더에 필수 키가 없다", "", 5)}
+    engine.poll()
+    engine.inject("I1")
+    advance(clock, engine, 21)
+    assert engine.run.alert_name == "CollectorNoTradeInSession"
+    assert engine.run.report_ok and states(engine)[2] == "done"
+
+
+def test_leftover_restart_alert_does_not_lock_the_buttons():
+    # 2026-12-20: I1 을 고친 뒤 30분 창의 ⑦ 이 남아 모든 버튼이 잠겼다
+    clock, world, engine = make()
+    engine.poll()
+    old = {"name": "PodRestartingRepeatedly", "starts_at": clock() - timedelta(minutes=20)}
+    world.alerts = lambda: [old]
+    advance(clock, engine, 3)
+    engine.inject("D1")
+    assert engine.run.scenario == "D1" and engine.run.alert_start is None  # 옛 알람은 이번 실행의 것이 아니다
+
+
+def test_other_leftover_alert_still_locks_and_no_button_needs_only_the_restart_alert():
+    clock, world, engine = make()
+    engine.poll()
+    world.alerts = lambda: [{"name": "CollectorNoTradeInSession", "starts_at": clock()}]
+    advance(clock, engine, 3)
+    with pytest.raises(Refused):
+        engine.inject("D1")
+    for scenario in engine_mod.BUTTONS:
+        assert set(pipeline.SCENARIOS[scenario]["expect"]) != {"PodRestartingRepeatedly"}, scenario
+
