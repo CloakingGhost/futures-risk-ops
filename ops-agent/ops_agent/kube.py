@@ -162,7 +162,7 @@ def run_kubectl(args: Sequence[str], *, runner: Runner | None = None, namespace:
 # ---- 쓰기(U5): 사람이 승인한 요청만 실행기(ops_agent/actions/executor.py)가 부른다 ----
 # 읽기 함수(run_kubectl)와 따로 둔다. 계정이 다르고(ops-agent-operator), 모양은 아래 둘뿐이다.
 #   patch deployment <risk|collector> -n <구역> --type merge -p <파드 템플릿 주석 2개>   (재시작)
-#   scale deployment/collector --replicas=<0|1> -n <구역>                              (멈춤·되살림)
+#   scale deployment/collector --replicas=<0|1> -n <구역>                              (멈춤·켜기)
 # 구역(env)은 둘뿐이다: real = margin-watch, replay = 연습 구역 margin-watch-replay(2026-12-19 사용자 결정: 데모에서 승인한 조치가 연습 구역에서 실제로 실행된다).
 # 구역마다 계정이 다르다. 연습 구역 계정은 margin-watch 에 아무 권한이 없어서(deploy/replay/manifests/operator-rbac.yaml),
 # 코드가 네임스페이스를 잘못 만들어도 연습 요청이 실데이터를 바꾸지 못한다. env 에는 기본값을 두지 않는다(빠뜨리면 실데이터로 가지 않고 오류가 난다).

@@ -150,7 +150,7 @@ def test_slack_message_says_drill_zone_first(tmp_path):
     request = world.propose("start", "collector", env="replay")
     blocks = slack_app.request_blocks(request, world.facts_value, "합성 메모")
     text = blocks[0]["text"]["text"]
-    assert text.startswith("*[조치 요청] [연습용] collector 되살림")
+    assert text.startswith("*[조치 요청] [연습용] collector 켜기")
     assert "연습 구역에서만" in blocks[1]["elements"][0]["confirm"]["text"]["text"]
     assert SLACK.channel not in text
 

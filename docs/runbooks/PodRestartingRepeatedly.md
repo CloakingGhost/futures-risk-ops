@@ -27,7 +27,7 @@ helm --kube-context k3d-margin-watch -n margin-watch history collector
 
 1. 마지막 상태(Last State)의 이유를 본다. `OOMKilled` 면 메모리 한도, `Error` 면 `--previous` 로그의 마지막 예외.
 2. 방금 배포했다면 되돌린다(아래). 캘린더 오류(`session calendar ...`)면 캘린더와 이미지가 짝이 맞는지 본다: 새 키가 있는 캘린더는 옛 이미지에서, 옛 캘린더는 새 이미지에서 시작하지 못한다.
-3. collector 가 **지금도** 스스로 뜨지 못하고(컨테이너가 `Running` 이 아님·`CrashLoopBackOff`, 또는 시작 60초 안에 다시 죽음) 1·2 로 바로 못 고치면 멈춰 둔다: `$K -n margin-watch scale deploy/collector --replicas=0`(미확인). 토큰 발급을 막는 것이 먼저다. 다시 떠서 체결을 받고 있으면 멈추지 않는다(실행기도 마지막 체결이 120초 안이면 거절). 멈춤은 `#approvals` 승인 버튼으로도 되고, 되살리기는 사람이 PC 에서 `propose start collector` 로 요청한다.
+3. collector 가 **지금도** 스스로 뜨지 못하고(컨테이너가 `Running` 이 아님·`CrashLoopBackOff`, 또는 시작 60초 안에 다시 죽음) 1·2 로 바로 못 고치면 멈춰 둔다: `$K -n margin-watch scale deploy/collector --replicas=0`(미확인). 토큰 발급을 막는 것이 먼저다. 다시 떠서 체결을 받고 있으면 멈추지 않는다(실행기도 마지막 체결이 120초 안이면 거절). 멈춤은 `#approvals` 승인 버튼으로도 되고, 다시 켜기는 사람이 PC 에서 `propose start collector` 로 요청한다.
 
 ## 되돌리기
 

@@ -57,7 +57,7 @@ D2_ANSWER = {
 # 화면에 버튼으로 두는 장애. 나머지 주입·되돌리기 명령은 U7 정의를 그대로 쓴다(여기서 인자를 만들지 않는다)
 BUTTONS = {
     "D2": "새 배포에서 DB 주소를 잘못 적어 수집기가 시작하다 죽기를 되풀이한다. AI 가 고칠 환경변수를 짚고 사람이 직접 고친다",
-    "D1": "누군가 수집기를 0대로 내리고 되살리지 않았다. 승인하면 실행기가 정말로 켠다",
+    "D1": "누군가 수집기를 0대로 내리고 다시 켜지 않았다. 승인하면 실행기가 정말로 켠다",
     "I1": "필수 항목이 빠진 설정이 배포돼 수집기가 시작하자마자 죽는다",
     "F4": "디스크 사용량이 기준을 넘는다. 연습 기준은 '띄울 때 사용량 + 1GB'이고, 실제 알람은 할당 60GB 의 80%(48GB)다. 알람까지 10분 넘게 걸린다",
     "F5": "시세 서버와의 연결이 5초씩 네 번 끊긴다(약 5분, 저절로 회복)",
@@ -69,7 +69,7 @@ ANSWER = {"D2": D2_ANSWER, "D1": D1_ANSWER, **ANSWERS}
 # human = 사람이 화면 밖에서 직접 고침(버튼 없음. 화면은 체결이 돌아오는 것만 본다)
 RECOVERY = {"D2": "human", "D1": "approve", "I1": "manual", "F4": "manual", "F5": "self"}
 # 사람이 치우는 버튼의 이름. D1 은 승인이 안 된 때(제안 없음·거절·만료)만 쓴다
-REVERT_KO = {"D1": "승인 없이 되살리기", "I1": "설정 복구하기", "F4": "채운 용량 비우기"}
+REVERT_KO = {"D1": "이벤트 취소하기", "I1": "설정 복구하기", "F4": "채운 용량 비우기"}
 
 EXIT_KO = {
     2: "대상이 연습 구역이 아니라서 거절(종료 코드 2)",
@@ -97,7 +97,7 @@ ACTION_KO = {
     ("restart", "risk"): "risk 재시작",
     ("restart", "collector"): "collector 재시작",
     ("stop", "collector"): "collector 멈춤",
-    ("start", "collector"): "collector 되살림",
+    ("start", "collector"): "collector 켜기",
 }
 REQUEST_BAD = {"rejected", "expired", "cancelled", "denied", "failed"}
 REQUEST_DONE = {"verified", "executed_dry_run"}

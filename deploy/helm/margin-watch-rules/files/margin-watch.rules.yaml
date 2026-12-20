@@ -26,7 +26,7 @@ groups:
           reason: stopped
         annotations:
           summary: "collector 가 꺼져 있다(0대)"
-          description: "collector 가 0대로 내려가 시세를 받지 못한다(장 시간과 상관없이 알린다). 일부러 끈 것이 아니면 되살린다."
+          description: "collector 가 0대로 내려가 시세를 받지 못한다(장 시간과 상관없이 알린다). 일부러 끈 것이 아니면 켠다."
 
       # ① 수집 중단 가운데 '시작 실패 되풀이': collector 가 시작하다 죽기를 되풀이하거나(CrashLoopBackOff), Secret 에
       #   키가 없어 컨테이너를 만들지 못한다(CreateContainerConfigError). 기다리지 않고 알린다.

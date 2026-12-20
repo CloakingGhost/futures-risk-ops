@@ -164,7 +164,7 @@ class FakeWorld:
 
     def _approved(self) -> bool:
         done = self.asked is not None and self._passed(self.asked[1], self.APPROVE_AFTER)
-        if done and not self.asked[2] and self.up_at is None:  # 진짜 실행이면 그때부터 되살아난다
+        if done and not self.asked[2] and self.up_at is None:  # 진짜 실행이면 그때부터 켜진다
             self.up_at = self.asked[1] + timedelta(seconds=self.APPROVE_AFTER)
         return done
 

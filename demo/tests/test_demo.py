@@ -97,7 +97,7 @@ def test_approval_scene_recovers_by_the_approved_action_alone():
     shot = engine.snapshot()
     # 화면에서 아무것도 누르지 않아도 요청이 Slack 에 가 있고, 화면은 확인해 달라고만 한다
     assert world.asked is not None and "Slack 에 알림을 보냈으니 확인해 주세요" in shot["steps"][3]["text"]
-    assert shot["proposal"] == {"text": "collector 되살림", "can_request": False, "real": True}
+    assert shot["proposal"] == {"text": "collector 켜기", "can_request": False, "real": True}
     with pytest.raises(Refused, match="이미 요청"):
         engine.request_approval()
     assert not shot["run"]["can_revert"]         # 사람이 치우는 버튼은 나오지 않는다
@@ -107,7 +107,7 @@ def test_approval_scene_recovers_by_the_approved_action_alone():
     assert {r["label"]: r["verdict"] for r in shot["score"]} == {
         "탐지 시간": "pass", "첫 보고 시간": "pass", "원인 1순위": "hit", "런북 단계": "hit", "내부·외부 구분": "hit", "승인 없는 변경": "pass"}
     advance(clock, engine, 30)
-    assert engine.track.points[-1][1] is None    # 승인 전에는 되살아나지 않는다
+    assert engine.track.points[-1][1] is None    # 승인 전에는 켜지지 않는다
     assert shot["collector"] == {"tone": "no", "text": "수집기 0/0 · 꺼짐"}
     assert world.asked[2] is False               # 시험이 아니라 진짜 실행
     world.APPROVE_AFTER = (clock.now - world.asked[1]).total_seconds()  # 지금 Slack 에서 승인
@@ -236,7 +236,7 @@ def test_no_proposal_means_no_request_button():
 def test_dropped_proposal_is_not_shown():
     run = pipeline.Run("demo-1", "D1", Clock().now, inject_end=Clock().now, record={
         "status": "ok", "proposal": {"action": "stop", "target": "collector", "dropped": "no_evidence"}})
-    assert run.proposal is None and run.can_revert       # 승인할 것이 없으면 사람이 직접 되살린다
+    assert run.proposal is None and run.can_revert       # 승인할 것이 없으면 사람이 직접 켠다
 
 
 def test_self_healing_fault_needs_no_revert():

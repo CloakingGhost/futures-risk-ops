@@ -151,7 +151,7 @@ def test_stop_in_session_is_refused_while_the_collector_receives_again():
 
 
 def test_collector_start_does_not_need_collector_metrics():
-    # collector 가 0대면 세션·종가 단일가 지표가 없다(None). 파드 수만 알면 되살릴 수 있다
+    # collector 가 0대면 세션·종가 단일가 지표가 없다(None). 파드 수만 알면 켤 수 있다
     down = Facts(read_at=MONDAY_10, collector_replicas=0)
     assert guards.check(_request("start", "collector", MONDAY_10), MONDAY_10, down, [], ENABLED) is None
     unknown = Facts(read_at=MONDAY_10)

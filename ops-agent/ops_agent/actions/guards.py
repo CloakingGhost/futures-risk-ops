@@ -80,7 +80,7 @@ def check(request: Request, now: datetime, facts: Facts, lines: list[dict[str, A
         return "guard:collector_disabled"
     if uses_kis and in_quiet_window(now, cfg.quiet_windows):
         return "guard:quiet_window"
-    # 되살림은 collector 가 0대일 때라 collector 지표(세션·종가 단일가)가 없다. 그 값을 요구하지 않고 파드 수와 하루 상한만 본다
+    # 켜기는 collector 가 0대일 때라 collector 지표(세션·종가 단일가)가 없다. 그 값을 요구하지 않고 파드 수와 하루 상한만 본다
     if key != ("start", "collector"):
         if facts.session_open is None or facts.closing_auction is None:
             return "guard:facts_unavailable"

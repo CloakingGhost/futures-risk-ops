@@ -155,13 +155,13 @@ tests:
     alert_rule_test:
       - {eval_time: 25020s, alertname: CollectorNoTradeInSession, exp_alerts: []}
 
-  - name: "1-n collector 를 0대로 내리면 기다리지 않고 울리고, 되살리면 바로 풀린다(2026-12-19)"
+  - name: "1-n collector 를 0대로 내리면 기다리지 않고 울리고, 켜면 바로 풀린다(2026-12-19)"
     interval: 30s
     input_series:
       - series: 'kube_deployment_spec_replicas{namespace="margin-watch",deployment="collector",job="kube-state-metrics",instance="10.42.0.99:8080"}'
         values: '1+0x19 0+0x19 1+0x40'   # 600~1170초 0대
       - series: 'kube_deployment_status_replicas_available{namespace="margin-watch",deployment="collector",job="kube-state-metrics",instance="10.42.0.99:8080"}'
-        values: '1+0x19 0+0x20 1+0x39'   # 되살린 뒤 30초 늦게 뜬다
+        values: '1+0x19 0+0x20 1+0x39'   # 켠 뒤 30초 늦게 뜬다
     alert_rule_test:
       - {eval_time: 570s, alertname: CollectorNoTradeInSession, exp_alerts: []}
       - eval_time: 600s   # 지표에 0 이 나타난 바로 그때
@@ -174,7 +174,7 @@ tests:
               deployment: collector
             exp_annotations:
               summary: "collector 가 꺼져 있다(0대)"
-              description: "collector 가 0대로 내려가 시세를 받지 못한다(장 시간과 상관없이 알린다). 일부러 끈 것이 아니면 되살린다."
+              description: "collector 가 0대로 내려가 시세를 받지 못한다(장 시간과 상관없이 알린다). 일부러 끈 것이 아니면 켠다."
       - {eval_time: 1170s, alertname: CollectorNoTradeInSession, exp_alerts: *stopped}   # 아래 규칙과 겹쳐 두 번 울리지 않는다
       - {eval_time: 1200s, alertname: CollectorNoTradeInSession, exp_alerts: []}
 

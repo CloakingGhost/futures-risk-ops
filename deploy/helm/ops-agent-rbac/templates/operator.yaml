@@ -3,7 +3,7 @@
 # 파드가 쓰는 계정이 아니고 토큰을 만들지 않는다. 흉내낼 수 있는 것은 PC 관리자 kubeconfig 뿐이다.
 # 권한은 아래 두 규칙뿐이다(deploy/helm/check.sh 가 줄 그대로 확인한다).
 #   deployments risk·collector 의 get·patch   재시작(파드 템플릿 주석 2개 고정 patch). get 은 kubectl 이 patch·scale 전에 먼저 읽기 때문
-#   deployments/scale collector 의 patch       멈춤·되살림(레플리카 0|1). scale 서브리소스 get·update 는 필요 없다
+#   deployments/scale collector 의 patch       멈춤·켜기(레플리카 0|1). scale 서브리소스 get·update 는 필요 없다
 # RBAC 로는 patch 의 '내용'을 막을 수 없다. 내용은 ops_agent/kube.py 의 고정 모양과 실행기 가드가 막는다.
 # 쓰기 동사의 확인: 2026-12-13 관리자 kubeconfig 로 --dry-run=server -v=6(클러스터 변경 없음).
 # 단단한 중단: 이 파일을 끄는 PR(values.yaml operator.enabled: false). 급하면 먼저
