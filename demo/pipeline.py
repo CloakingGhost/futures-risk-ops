@@ -47,7 +47,7 @@ D1_ANSWER = {
 D2 = {
     "title": "환경변수를 잘못 적은 배포", "inject": ["env-break.sh"], "revert": ["env-break.sh", "--revert"],
     "hold_minutes": None, "expect": ["CollectorNoTradeInSession"],
-    "detect_max_minutes": 1,  # 2026-12-19 리허설 91초(지표를 10초마다 읽는 설정을 배포하기 전). 합격선은 여기에 2분을 더한 3분
+    "detect_max_minutes": 1,  # 2026-12-20 리허설 41초(지표를 10초마다 읽는 설정을 배포하기 전인 2026-12-19 에는 91초). 합격선은 여기에 2분을 더한 3분
 }
 D2_ANSWER = {
     "origin": "internal", "cause": "SPRING_DATASOURCE_URL 의 DB 호스트 이름이 잘못돼 시작하다 죽는다", "runbook": "CollectorNoTradeInSession", "steps": [5],
