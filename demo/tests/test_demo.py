@@ -324,7 +324,9 @@ def test_script_refusal_is_shown_as_is(code):
 
 
 def test_one_fault_at_a_time_and_alert_must_clear():
-    clock, _, engine = make()
+    clock, world, engine = make()
+    # 실제 I1 은 ① '체결 없음' 알람이 먼저 난다. ⑦ 만 남은 때는 잠그지 않는다
+    world.STORY = {**world.STORY, "config-break.sh": ("CollectorNoTradeInSession", "캘린더에 필수 키가 없다", "", 5)}
     engine.poll()
     engine.inject("I1")
     with pytest.raises(Refused, match="복구되지"):
@@ -556,4 +558,26 @@ def test_config_fault_shows_the_report_of_the_crash_loop_alert():
     advance(clock, engine, 21)
     assert engine.run.alert_name == "CollectorNoTradeInSession"
     assert engine.run.report_ok and states(engine)[2] == "done"
+
+
+def test_leftover_restart_alert_does_not_lock_the_buttons():
+    # 2026-12-20: I1 을 고친 뒤 30분 창의 ⑦ 이 남아 모든 버튼이 잠겼다
+    clock, world, engine = make()
+    engine.poll()
+    old = {"name": "PodRestartingRepeatedly", "starts_at": clock() - timedelta(minutes=20)}
+    world.alerts = lambda: [old]
+    advance(clock, engine, 3)
+    engine.inject("D1")
+    assert engine.run.scenario == "D1" and engine.run.alert_start is None  # 옛 알람은 이번 실행의 것이 아니다
+
+
+def test_other_leftover_alert_still_locks_and_no_button_needs_only_the_restart_alert():
+    clock, world, engine = make()
+    engine.poll()
+    world.alerts = lambda: [{"name": "CollectorNoTradeInSession", "starts_at": clock()}]
+    advance(clock, engine, 3)
+    with pytest.raises(Refused):
+        engine.inject("D1")
+    for scenario in engine_mod.BUTTONS:
+        assert set(pipeline.SCENARIOS[scenario]["expect"]) != {"PodRestartingRepeatedly"}, scenario
 

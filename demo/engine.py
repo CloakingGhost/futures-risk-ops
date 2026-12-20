@@ -2,7 +2,7 @@
 
 규칙:
 - 재생 파일이 합성이라고 확인되지 않으면 가격·알람·보고·점수를 내보내지 않고 버튼을 잠근다(절대 규칙 3).
-- 한 번에 하나만 넣는다. 앞 알람이 아직 울리면 넣지 않는다(같은 알람은 다시 시작하지 않아 화면이 기다리기만 한다).
+- 한 번에 하나만 넣는다. 앞 알람이 아직 울리면 넣지 않는다(같은 알람은 다시 시작하지 않아 화면이 기다리기만 한다). 반복 재시작(⑦)만 남았으면 넣는다.
 """
 
 from __future__ import annotations
@@ -152,8 +152,9 @@ class Engine:
             return "장애를 넣는 중"
         if run and not run.error and run.recovery != "self" and not (run.reverted or run.resolved):
             return "앞 장애가 아직 복구되지 않았다"
-        if self.firing:
-            return "앞 알람이 아직 울린다(재시작·재접속 알람은 최대 30분)"
+        # 반복 재시작(⑦)은 30분 창이라 고친 뒤에도 남는다. 어느 버튼도 이 알람 하나에만 기대지 않아 막지 않는다
+        if any(a["name"] != "PodRestartingRepeatedly" for a in self.firing):
+            return "앞 알람이 아직 울린다(재접속 알람은 최대 30분)"
         if self.cap:
             return "응답기 조사 수 상한(시간당 4·하루 10)에 닿았다"
         return ""
