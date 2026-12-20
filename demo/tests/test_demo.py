@@ -546,3 +546,14 @@ def test_windows_launcher_matches_run_sh():
     for name in ("CHAOS_BASH", "PYTHONDONTWRITEBYTECODE=1", "PYTHONUTF8=1"):
         assert name in code
 
+
+def test_config_fault_shows_the_report_of_the_crash_loop_alert():
+    # 실제 순서(2026-12-20 연습 구역): ① '시작하다 죽기' 알람이 먼저 울리고 응답기는 그 알람으로만 보고한다(⑦ 은 건너뛴다)
+    clock, world, engine = make()
+    world.STORY = {**world.STORY, "config-break.sh": ("CollectorNoTradeInSession", "캘린더에 필수 키가 없다", "", 5)}
+    engine.poll()
+    engine.inject("I1")
+    advance(clock, engine, 21)
+    assert engine.run.alert_name == "CollectorNoTradeInSession"
+    assert engine.run.report_ok and states(engine)[2] == "done"
+
