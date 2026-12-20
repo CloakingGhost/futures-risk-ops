@@ -97,6 +97,8 @@ claude --tools "" --strict-mcp-config --mcp-config .mcp.json
 | 모든 조회가 `Forbidden` | 2단계(읽기 권한)가 안 됐다 |
 | 연결 실패·시간 초과 | Docker 와 클러스터가 켜졌는지, 1단계를 했는지 |
 
+질문을 보낸 뒤 답이 나오기까지 누가 무엇을 하는지는 그림으로 [mcp-flow.md](mcp-flow.md)에 있다.
+
 ## 자동 조사의 단계
 
 1. Alertmanager 에서 알람이 울리면 응답기가 감지한다(10초마다 읽는다).
