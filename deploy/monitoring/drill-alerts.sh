@@ -44,7 +44,7 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 # 규칙 파일에서 '이름 심각도' 8줄
-tr -d '\r' < "$RULES" | awk '$1 == "-" && $2 == "alert:" {name = $3} $1 == "severity:" && name != "" {print name, $2; name = ""}' > "$tmp/alerts.txt"
+tr -d '\r' < "$RULES" | awk '$1 == "-" && $2 == "alert:" {name = $3} $1 == "severity:" && name != "" {print name, $2; name = ""}' | awk '!seen[$0]++' > "$tmp/alerts.txt"  # ① 은 규칙이 둘이라 한 번만
 [ "$(wc -l < "$tmp/alerts.txt" | tr -d ' ')" = 8 ] || die "expected 8 alerts with a severity in $RULES"
 # 보낼 목록: 전부, 또는 --only 하나
 if [ -n "$ONLY" ]; then

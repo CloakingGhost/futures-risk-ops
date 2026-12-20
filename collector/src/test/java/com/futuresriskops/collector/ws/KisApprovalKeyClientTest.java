@@ -89,6 +89,8 @@ class KisApprovalKeyClientTest {
                 "KIS_APP_SECRET");
         IllegalStateException e = assertThrows(IllegalStateException.class, client::approvalKey);
         assertTrue(e.getMessage().contains("403"));
+        // 앱키 값이 틀리면 죽지 않고 재접속만 되풀이한다. 로그에서 볼 변수 이름을 알 수 있어야 한다
+        assertTrue(e.getMessage().contains("check environment variables KIS_APP_KEY and KIS_APP_SECRET"), e.getMessage());
         assertFalse(e.getMessage().contains("dummy-secret"));
     }
 

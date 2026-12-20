@@ -8,6 +8,7 @@
 - 가리킨 원인 후보 번호가 근거 대조에서 살아남은 후보여야 한다(근거 없는 제안은 버림).
 - (조치, 대상)이 이번 알람들의 런북 조치(알람-조치 대응표) 안이어야 한다.
 - collector 멈춤은 PodRestartingRepeatedly 가 collector 컨테이너로 울릴 때만.
+- collector 가 시작하지 못하고 되풀이해 죽는 알람(reason=crashloop)이면 어떤 조치도 남기지 않는다. 모델이 고칠 설정을 짚었으면 재시작을 남기지 않는다. 사람이 설정을 고쳐야 한다.
 - 시험 알람(job=drill)에서 나온 제안은 시험 요청(서버 dry-run)이 된다.
 """
 
@@ -28,6 +29,7 @@ REASON_KO = {
     "not_runbook_action": "이 알람의 런북 조치가 아님",
     "not_collector_restarts": "collector 가 되풀이해 재시작하는 알람이 아님",
     "not_collector_down": "collector 가 0대라는 알람이 아님",
+    "needs_fix": "설정이 원인이라 이 조치로 낫지 않음. 사람이 고쳐야 함",
     "disabled": "실행기 연결 안 됨",
 }
 
@@ -47,6 +49,11 @@ class Proposal:
         return not self.action and not self.dropped
 
 
+def crash_loop(alert: Alert) -> bool:
+    """① 의 '시작하지 못하고 되풀이해 죽는다' 규칙으로 울린 알람인가."""
+    return alert.name == "CollectorNoTradeInSession" and alert.labels.get("reason") == "crashloop"
+
+
 def decide(verified: Verified, alerts: tuple[Alert, ...]) -> Proposal:
     proposed = verified.report.proposed_action
     pair = PROPOSALS.get(proposed.action)
@@ -55,6 +62,9 @@ def decide(verified: Verified, alerts: tuple[Alert, ...]) -> Proposal:
     action, target = pair
     if proposed.hypothesis not in verified.kept_numbers:
         return Proposal(action, target, dropped="no_evidence")
+    # 설정이 원인이면 재시작은 같은 설정으로 다시 뜰 뿐이다. 멈춤은 런북 ⑦ 이 허용하므로 그대로 둔다(I1)
+    if any(crash_loop(alert) for alert in alerts) or (action == "restart" and verified.report.manual_fix.setting):
+        return Proposal(action, target, dropped="needs_fix")
     allowed = set().union(*(ALERT_ACTIONS.get(alert.name, frozenset()) for alert in alerts))
     if pair not in allowed or pair not in ACTIONS:
         return Proposal(action, target, dropped="not_runbook_action")

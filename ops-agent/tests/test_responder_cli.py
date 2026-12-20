@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import sys
@@ -77,11 +78,19 @@ def test_new_alert_is_investigated_verified_and_posted_after_the_original_alert(
     (record,) = records(tmp_path)
     assert record["status"] == "ok" and record["drill"] and record["claude_version"] == "9.9.9"
     assert record["starts_at"] == "2026-12-05T16:10:00+09:00"
-    # 시작 뒤 35초(min_post_delay_seconds)보다 먼저 올리지 않는다
-    assert record["first_report_seconds"] >= load().min_post_delay_seconds
+    # ① 은 원래 알람이 바로 가므로 기다리지 않고 올린다
+    assert record["first_report_seconds"] < load().min_post_delay_seconds
     assert record["dropped_evidence"] == 0 and record["hypotheses"] == 1
     assert record["causes"] and record["origin"] in schema.ORIGINS and record["runbook"] and record["runbook_step"] >= 0
     assert record["attempts"][0]["usage"]["output_tokens"] == 20
+
+
+def test_other_alerts_still_wait_for_the_original_alert(setup):
+    """그 밖의 알람은 Alertmanager 가 30초 모으므로, 시작 뒤 35초보다 먼저 올리지 않는다."""
+    make, _, _, tmp_path = setup
+    other = dataclasses.replace(alert(), name="DbConnectionsHigh")
+    make("ok").handle([other])
+    assert records(tmp_path)[0]["first_report_seconds"] >= load().min_post_delay_seconds
 
 
 def test_made_up_evidence_is_dropped_before_posting(setup):

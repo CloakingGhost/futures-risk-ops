@@ -117,7 +117,9 @@ def format_report(alerts: tuple[Alert, ...], verified: Verified, runbook_base: s
         runbook += f" 조치 {report.runbook_step}"
     if verified.runbook_corrected:
         runbook += " _(모델이 고른 런북이 알람과 달라 알람 이름으로 바꿈)_"
-    return _fit(header(alerts), body, [*([proposal] if proposal else []), runbook, FOOTER])
+    fix = report.manual_fix
+    guide = [f"*사람이 고칠 것* {escape(fix.setting)}: {escape(' '.join(fix.fix.split()))}"] if fix.setting else []
+    return _fit(header(alerts), body, [*guide, *([proposal] if proposal else []), runbook, FOOTER])
 
 
 def format_notice(alerts: tuple[Alert, ...], kind: str, runbook_base: str, reason: str = "") -> str:

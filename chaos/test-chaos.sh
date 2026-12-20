@@ -11,7 +11,7 @@ OPEN=2026-12-15T10:00:00     # 화요일 주간장
 CLOSED=2026-12-15T16:30:00   # 화요일 주간장 마감 뒤, 야간장 전
 INJECT=("pod-kill.sh --times 2 --gap 1" "db-exhaust.sh --minutes 2" "net-latency.sh --ms 800" "disk-fill.sh --gb 2" \
         "ws-kill.sh --times 2 --gap 1 --down 1" "replay-burst.sh --speed 10" \
-        "feed-pause.sh" "ws-down.sh" "config-break.sh")
+        "feed-pause.sh" "ws-down.sh" "config-break.sh" "collector-stop.sh" "env-break.sh")
 writes() { grep -E ' (apply|exec|delete|create|patch|scale|set|annotate|label|rollout) ' "$FAKE_LOG" || true; }
 
 echo "== session_open.py follows the real calendar"
@@ -114,6 +114,32 @@ grep -qi 'chaos-' "$tmp/db" && fail "db-exhaust pod names must not say chaos"
 grep -q 'delete pod -l margin-watch/chaos=db-exhaust' "$FAKE_LOG" || fail "db-exhaust revert by label"
 : > "$FAKE_LOG"; bash chaos/disk-fill.sh --revert >/dev/null 2>&1
 grep -q 'delete pod -l margin-watch/chaos=disk-fill' "$FAKE_LOG" || fail "disk-fill revert by label"
+rm -f "$CHAOS_STATE_DIR/chaos-log.tsv"
+
+echo "== collector-stop (demo)"
+: > "$FAKE_LOG"; CHAOS_NOW=$CLOSED bash chaos/collector-stop.sh >/dev/null 2>&1
+grep -q -- "-n margin-watch-replay scale deployment/collector --replicas=0" "$FAKE_LOG" || fail "collector-stop must scale the drill collector to 0"
+: > "$FAKE_LOG"; CHAOS_NOW=$OPEN bash chaos/collector-stop.sh --revert >/dev/null 2>&1
+grep -q -- "-n margin-watch-replay scale deployment/collector --replicas=1" "$FAKE_LOG" || fail "collector-stop revert"
+rm -f "$CHAOS_STATE_DIR/chaos-log.tsv"
+
+echo "== env-break (demo)"
+: > "$FAKE_LOG"; CHAOS_NOW=$CLOSED bash chaos/env-break.sh >/dev/null 2>&1
+grep -q -- "-n margin-watch-replay set env deployment/collector SPRING_DATASOURCE_URL=jdbc:postgresql://postgress:5432/futures_risk_ops" "$FAKE_LOG" || fail "env-break must set a wrong DB host on the drill collector"
+while IFS='|' read -r kind want; do
+    : > "$FAKE_LOG"; CHAOS_NOW=$CLOSED bash chaos/env-break.sh "$kind" >/dev/null 2>&1 </dev/null
+    grep -qF -- "-n margin-watch-replay set env deployment/collector $want" "$FAKE_LOG" || fail "env-break $kind must run: $want"
+done <<'KINDS'
+missing|POSTGRES_USER-
+type|COLLECTOR_DAILYCLOSE_LOOKBACKDAYS=five
+name|SPRING_DATASOURCE_URL- SPRING_DATASOURCE_URLL=jdbc:postgresql://toxiproxy:5432/futures_risk_ops
+KINDS
+: > "$FAKE_LOG"; CHAOS_NOW=$CLOSED bash chaos/env-break.sh nonsense >/dev/null 2>&1 && fail "env-break must refuse an unknown kind"
+[ -z "$(writes)" ] || fail "env-break must not write for an unknown kind"
+: > "$FAKE_LOG"; CHAOS_NOW=$OPEN bash chaos/env-break.sh --revert >/dev/null 2>&1
+grep -q -- "-n margin-watch-replay set env deployment/collector SPRING_DATASOURCE_URL=jdbc:postgresql://toxiproxy:5432/futures_risk_ops" "$FAKE_LOG" || fail "env-break revert must restore the chart value"
+grep -q -- "SPRING_DATASOURCE_URLL- COLLECTOR_DAILYCLOSE_LOOKBACKDAYS-" "$FAKE_LOG" || fail "env-break revert must remove the added names"
+grep -q -- "set env deployment/collector --from=secret/postgres-credentials --keys=POSTGRES_USER" "$FAKE_LOG" || fail "env-break revert must restore the Secret reference"
 rm -f "$CHAOS_STATE_DIR/chaos-log.tsv"
 
 echo "== scripts call kubectl only through deploy/replay/lib.sh"

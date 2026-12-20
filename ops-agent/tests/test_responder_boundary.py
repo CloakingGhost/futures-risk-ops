@@ -118,11 +118,14 @@ def test_boundary_only_poll_reads_alertmanager_and_investigate_never_calls_kubec
 def test_boundary_target_alerts_match_the_slack_route_and_the_rule_file():
     targets = sorted(load().alerts)
     values = yaml.safe_load((REPO / "deploy/monitoring/kube-prometheus-stack-values.yaml").read_text(encoding="utf-8"))
-    (route,) = values["alertmanager"]["config"]["route"]["routes"]
+    route, drill = values["alertmanager"]["config"]["route"]["routes"]
+    assert drill["receiver"] == "null" and drill["matchers"] == ['alertname = "ReplayCollectorNoTradeInSession"']
     matcher = re.fullmatch(r'alertname =~ "(.+)"', route["matchers"][0])
     rules = (REPO / "deploy/helm/margin-watch-rules/files/margin-watch.rules.yaml").read_text(encoding="utf-8")
     assert sorted(matcher.group(1).split("|")) == targets
-    assert sorted(re.findall(r"^\s*- alert: (\w+)", rules, re.MULTILINE)) == targets
+    assert sorted(set(re.findall(r"^\s*- alert: (\w+)", rules, re.MULTILINE))) == targets  # ① 은 규칙이 둘이다
+    # 기다리지 않고 보내는 갈래는 ① 하나이고, 받는 곳을 따로 정하지 않는다(위와 같은 #alerts)
+    assert route["routes"] == [{"matchers": ['alertname = "CollectorNoTradeInSession"'], "group_wait": "0s"}]
     assert len(targets) == 8
 
 

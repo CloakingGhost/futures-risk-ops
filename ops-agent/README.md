@@ -130,7 +130,7 @@ Alertmanager 에서 마진워치 알람 8개가 울리면, Claude 가 위 MCP �
 **AI 보고는 참고다. 기준은 런북이다.** 응답기는 조치(재시작 등)를 하지 않고, 런북 조치 하나를 **제안**만 한다. 실행은 아래 조치 실행기가 사람의 승인을 받아서 한다(U5).
 
 ```
-Alertmanager(15초마다 GET) → 응답기 → claude -p (MCP 7개 도구만) → 근거 대조 → Slack #alerts '[AI 분석] …'
+Alertmanager(10초마다 GET) → 응답기 → claude -p (MCP 7개 도구만) → 근거 대조 → Slack #alerts '[AI 분석] …'
 ```
 
 | 항목 | 내용 |
@@ -170,7 +170,16 @@ powershell -ExecutionPolicy Bypass -File ops-agent\register-responder-task.ps1 -
 - **지금 상태**: 계속됨·회복됨·재현 안 됨·모름. **원인 후보**: 최대 3개, 각각 확신도와 인용 근거 `[출처] 도구 인자 시각: 인용`.
 - **확인하지 못한 것**: 도구로 볼 수 없었던 것(PC 전원, DB 안의 데이터 등). 비어 있다고 다 본 것은 아니다.
 - 한 줄 안내: `AI 조사 생략(상한…·늦어서…·대기 초과)`, `AI 조사 실패(한도)`, `AI 분석 실패: <이유>`. 이때는 런북만 본다.
-- 원래 알람(Alertmanager)이 먼저 가고, AI 보고는 알람 시작 뒤 35초가 지나야 올라간다.
+- 원래 알람(Alertmanager)이 먼저 가고, AI 보고는 알람 시작 뒤 35초가 지나야 올라간다(① 은 원래 알람이 바로 가므로 기다리지 않는다).
+
+### 종료 보고 (2026-12-19)
+
+조사했던 알람이 **모두 풀리면** `[종료 보고]` 를 한 번 올린다(`ops_agent/responder/closing.py`). 알람·첫 보고·승인·실행·풀림의 시각, AI 의 첫 원인 후보, 승인받아 실행한 조치를 담는다.
+
+- 모델을 부르지 않는다. 남은 기록(조사 기록, 감사 로그)만 모은 **초안**이고 확정 원인·영향·재발 방지는 사람이 채운다.
+- 알람이 75초 동안 안 보여야 풀린 것으로 본다(Prometheus 가 알람을 다시 보내는 간격 60초 + 여유 15초. 잠깐 안 보인 것과 구별하려고).
+- 알람이 풀린 것이 복구와 같지는 않다. 장이 끝나도 풀린다. 조사 상한에 걸려 조사하지 않은 알람에는 올리지 않는다.
+- 올린 글은 `closed-YYYY-MM.jsonl` 에도 남는다(저장소 밖).
 
 ## 조치 실행기 (U5)
 
@@ -191,6 +200,7 @@ PC CLI propose ──────┴→ inbox → 실행기(mw-actions) ──�
 | 실행 직전 다시 확인 | 감사 로그를 파일에서 다시 읽어 승인 줄·요청 해시·한 번만·긴급 중단·만료, 그리고 가드 |
 | 가드(`actions.yaml`) | 하루 5회, risk 재시작 3회·10분 간격. collector 조치는 `collector_actions_enabled` 로 켜고 끈다(2026-12-15 사용자 결정으로 켬). 세션 중 collector 재시작은 수집이 이미 멈췄을 때만, 세션 중 collector 멈춤은 ⑦ 이 collector 로 울리고 마지막 체결이 120초보다 오래됐을 때만(다시 떠서 받고 있으면 거절, 2026-12-18 U7 Q5), 종가 단일가·평일 15:55~16:10 금지, collector 띄우기 하루 1회(KIS 접근토큰 발급 여유), 지금 값을 못 읽으면 거절 |
 | 쓰기 권한 | `deploy/helm/ops-agent-rbac/templates/operator.yaml`: margin-watch 의 deployments risk·collector `get`·`patch`, deployments/scale collector `patch` 뿐. 실행기가 `--as` 로 흉내낸다(토큰 없음) |
+| 연습 구역 요청 | `propose … --replay` 로 **사람이** 올린 것만(AI 제안은 안 받는다). 승인하면 `margin-watch-replay` 에서 실제로 실행한다(2026-12-19 사용자 결정). 허용 조치는 같고, 쓰기 계정은 그 네임스페이스에만 권한이 있는 다른 계정(`deploy/replay/manifests/operator-rbac.yaml`), 지금 값·하루 횟수도 따로다. KIS 때문에 둔 가드 둘(평일 15:55~16:10, collector 띄우기 하루 1회)은 걸지 않는다. Slack 글은 `[연습용]` 으로 시작한다. 받은편지함의 종류 이름이 달라서 이 기능이 없는 옛 실행기는 요청을 버린다 |
 | 시험 요청 | `--drill` 또는 시험 알람에서 나온 제안은 `--dry-run=server` 로만(클러스터 안 바뀜) |
 | 감사 로그 | `%LOCALAPPDATA%\margin-watch\actions\audit-YYYY-MM.jsonl`. 줄마다 앞 줄 해시. Slack 결과 줄에 `감사 #순번 해시12`(PC 밖 고정점) |
 | 비밀값 | `.env` 의 `SLACK_APP_TOKEN`·`SLACK_BOT_TOKEN`·`SLACK_APPROVALS_CHANNEL`·`SLACK_MEMBER_ID` 네 줄만 래퍼가 넘긴다. 값은 출력·기록하지 않는다 |
@@ -216,7 +226,7 @@ powershell -ExecutionPolicy Bypass -File ops-agent\register-actions-task.ps1 -Un
 
 ```
 uv run --frozen python -m ops_agent.actions list                                  # 요청과 상태, 긴급 중단 여부
-uv run --frozen python -m ops_agent.actions propose restart risk --reason "..."   # 사람이 요청(그래도 승인 필요). --drill 이면 dry-run
+uv run --frozen python -m ops_agent.actions propose restart risk --reason "..."   # 사람이 요청(그래도 승인 필요). --drill 이면 dry-run, --replay 면 연습 구역에서만
 uv run --frozen python -m ops_agent.actions approve <ID> | reject <ID>            # Slack 이 안 될 때
 uv run --frozen python -m ops_agent.actions stop --reason "..."                   # 긴급 중단(바로 켜짐, 대기 요청 취소)
 uv run --frozen python -m ops_agent.actions resume --confirm                      # 긴급 중단 해제(PC 에서만)
@@ -242,9 +252,10 @@ uv run --frozen python -m ops_agent.responder --target replay --once --dry-run  
 |---|---|
 | 알람 | `Replay` + 8개 이름이고 라벨 `env=replay` 인 것만. 조사·보고에는 접두어를 뗀 이름(런북 그대로) |
 | MCP | `claude`·MCP 서버에 `MW_TARGET_NAMESPACE=margin-watch-replay` 를 넘긴다. 세 서버가 시작할 때 한 번 읽어 그 네임스페이스만 본다(모델이 못 바꿈) |
-| 보고 | `%LOCALAPPDATA%\margin-watch\replay\responder\reports\*.md`. `.env` 에 `SLACK_REPLAY_WEBHOOK` 이 있으면 `[리플레이]` 를 붙여 `#replay` 에도. `SLACK_AI_WEBHOOK` 은 읽지 않는다 |
+| 보고 | `%LOCALAPPDATA%\margin-watch\replay\responder\reports\*.md`. 실 응답기와 같은 `SLACK_AI_WEBHOOK` 으로 `#alerts` 에도 올리고, 글 맨 앞에 `[연습용]` 을 붙여 구별한다(2026-12-19). 값이 없으면 파일로만 |
+| 알람 글 | Alertmanager 는 `Replay*` 를 Slack 에 보내지 않는다. 그래서 응답기가 알람을 본 순간(10초 간격 확인) 조사 전에 `[연습용]` 알람 글을 먼저 올린다 |
 | 상태·상한 | 같은 폴더의 `state.json`(시간당 4·하루 10 따로) |
-| 제안 조치 | 보고에만 적는다. 실행기 받은편지함에 넣지 않는다(승인 요청 없음) |
+| 제안 조치 | 보고에만 적는다. 실행기 받은편지함에 넣지 않는다. 연습 구역에서 실행해 보려면 사람이 `propose … --replay` 로 올리거나, 데모 화면([../demo/README.md](../demo/README.md))을 켠다(화면이 저절로 올리고 승인은 사람이 한다) |
 
 ## 한계
 

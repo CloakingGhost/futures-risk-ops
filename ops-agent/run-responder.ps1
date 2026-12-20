@@ -14,7 +14,7 @@
 # 응답기는 claude·MCP 서버를 띄울 때 SLACK_AI_WEBHOOK 을 넘기지 않는다(ops_agent/responder/investigate.py).
 #
 # -Replay(U6, 리플레이 연습 때 손으로만 띄운다. 예약 작업으로 등록하지 않는다):
-#   .env 에서 SLACK_REPLAY_WEBHOOK 줄 하나만 읽는다(없으면 보고를 파일로만 남긴다). SLACK_AI_WEBHOOK 은 읽지 않는다.
+#   실 응답기와 같은 SLACK_AI_WEBHOOK 줄을 쓴다(2026-12-19 사용자 결정). 글 앞에 [연습용] 이 붙는다. 줄이 없으면 보고를 파일로만 남긴다.
 #   기본 DataDir 는 %LOCALAPPDATA%\margin-watch\replay\responder 라서 실 응답기와 로그·상태가 다르고, -Stop 도 서로를 끝내지 않는다.
 #   응답기에 --target replay 를 넘긴다. 끝낼 때: run-responder.ps1 -Replay -Stop
 [CmdletBinding()]
@@ -27,7 +27,7 @@ param(
     [switch]$Replay                  # 리플레이 연습 응답기(U6)
 )
 $ErrorActionPreference = 'Stop'
-$Name = if ($Replay) { 'SLACK_REPLAY_WEBHOOK' } else { 'SLACK_AI_WEBHOOK' }
+$Name = 'SLACK_AI_WEBHOOK'
 
 $opsAgent = $PSScriptRoot
 if (-not $EnvFile) { $EnvFile = Join-Path (Split-Path $opsAgent -Parent) '.env' }
@@ -86,7 +86,7 @@ if (-not (Test-Path -LiteralPath $EnvFile -PathType Leaf)) {
 $optional = $false
 $found = @(Get-Content -LiteralPath $EnvFile -Encoding UTF8 | Where-Object { $_ -match "^\s*$Name\s*=" })
 if ($Replay -and $found.Count -eq 0) {
-    # #replay 채널이 아직 없으면 보고를 파일로만 남긴다
+    # 연습은 Slack 없이도 돈다(보고를 파일로만 남긴다)
     $found = @("$Name=")
     $optional = $true
 } elseif ($found.Count -ne 1) {

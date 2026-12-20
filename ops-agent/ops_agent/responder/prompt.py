@@ -12,7 +12,7 @@ from ops_agent.responder.poll import Alert
 
 # 알람별로 먼저 볼 곳(계획 2절 표). 질문을 늘리지 않는다: 도구로 볼 수 없는 것은 not_checked 로
 HINTS: dict[str, str] = {
-    "CollectorNoTradeInSession": "지표 prom_query received_volume → 로그 loki_search app=collector → k8s collector 파드(k8s_get pods)·k8s_events",
+    "CollectorNoTradeInSession": "지표 prom_query received_volume → 로그 loki_search app=collector → k8s collector 파드(k8s_get pods)·k8s_events. 요약이 '시작하지 못하고'이면 이것부터: k8s_get pods → k8s_logs(previous=true)의 마지막 예외 → k8s_describe deployments collector 의 Environment",
     "CollectorIngestLatencyP95High": "지표 prom_query latency_p95(stage=commit, receive) → 로그 loki_search app=collector",
     "CollectorReconnectsFrequent": "지표 prom_query reconnects → 로그 loki_search app=collector level=warn",
     "CollectorMissingVolume": "지표 prom_query missing_volume, reconnects → 로그 loki_search app=collector",
@@ -101,6 +101,13 @@ def build(alerts: tuple[Alert, ...], now: datetime, lookback_minutes: int, *, re
         "10. origin 은 1순위 원인이 어디에 있는지다: internal(이 서비스·PC·클러스터 안), external(PC 밖의 고장: KIS 서버·인터넷 회선), "
         "not_incident(장애가 아님: 시장 매매가 멈춘 정상 공백 등), unknown(근거로 가릴 수 없음, 예: KIS 송출 멈춤과 시장 정지처럼 지표가 같을 때).",
         "11. runbook_step 은 아래 '런북 조치' 중 지금 사람이 할 일의 번호다. 가릴 수 없으면 0.",
+        "12. manual_fix 는 1순위 원인이 잘못된 설정(환경변수 등)일 때만 쓴다. setting 에는 도구 결과에 나온 이름 그대로 하나(예: 환경변수 이름), "
+        "fix 에는 어떤 종류의 실수인지(없음·형식·값·이름 오타)와 그 변수의 어느 부분(예: DB 주소의 호스트 이름)을 사람이 무엇과 맞춰 볼지를 쓴다. "
+        "요약·원인·fix 어디에도 설정의 값은 쓰지 않는다. 지금 값도, 맞다고 보는 값도, 주소·호스트 이름도 쓰지 않고 변수 이름까지만 알려 준다(값은 사람이 직접 본다). "
+        "환경변수 실수는 네 가지다. (가) 없음: 로그에 변수 이름이 나온다(is required, Could not resolve placeholder) 또는 CreateContainerConfigError. "
+        "(나) 형식이 틀림: 로그에 속성 이름이나 변수 이름과 값이 나온다(Failed to bind properties). (다) 값이 틀림: 결과만 나올 수 있다(UnknownHostException, password authentication failed, approval request failed). "
+        "그때는 그 접속에 쓰는 변수를 k8s_describe 의 Environment 에서 거꾸로 찾는다. (라) 이름 오타: 로그에 bad environment 와 이름이 나오거나, 아무것도 안 나올 수 있다. Environment 의 이름에 철자가 이상한 것이 있는지 본다. "
+        "Secret 에서 오는 값(비밀번호·앱키)은 볼 수 없으니 변수 이름까지만 쓰고 값은 사람이 확인하라고 쓴다. 비밀값은 쓰지 않는다. collector 가 시작하지 못하고 되풀이해 죽는 알람이면 재시작·멈춤으로 낫지 않으므로 proposed_action 은 none 이다. 설정이 원인이 아니면 둘 다 빈 글.",
     ]
     for name in dict.fromkeys(a.name for a in alerts):
         steps = runbook_steps(name)

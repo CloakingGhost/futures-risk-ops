@@ -77,8 +77,11 @@ grep -q '^kind: PrometheusRule$' "$tmp/rules.yaml" || fail "rules chart did not 
 for name in $EXPECTED_ALERTS; do
     grep -q "alert: $name\$" "$tmp/rules.yaml" || fail "alert $name is missing from the rendered PrometheusRule"
 done
+# 알람 이름 8개. ① 은 기다리는 시간이 달라 규칙이 둘이라 규칙은 9개다(2026-12-19)
+count="$(grep '^    - alert: ' "$tmp/rules.yaml" | sort -u | wc -l)"
+[ "$count" -eq 8 ] || fail "expected 8 alert names, rendered $count"
 count="$(grep -c '^    - alert: ' "$tmp/rules.yaml")"
-[ "$count" = "8" ] || fail "expected 8 alerts, rendered $count"
+[ "$count" = "10" ] || fail "expected 10 alert rules (CollectorNoTradeInSession has three), rendered $count"
 # CRD 가 없는 클러스터에서는 아무것도 만들지 않는다
 helm template margin-watch-rules "$HELM/margin-watch-rules" > "$tmp/rules-nocrd.yaml"
 if grep -q '^kind: PrometheusRule$' "$tmp/rules-nocrd.yaml"; then fail "rules chart rendered a PrometheusRule without the CRD"; fi

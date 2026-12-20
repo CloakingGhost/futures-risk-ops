@@ -1,6 +1,7 @@
 """응답기 상태 파일(state.json, 저장소 밖)과 조사 기록(runs-YYYY-MM.jsonl).
 
-상태: 이미 본 발생(fingerprint+startsAt, 7일 보관), 조사 시작 시각(상한 계산), 안내 줄을 마지막으로 보낸 시각(종류별 시간당 1번).
+상태: 이미 본 발생(fingerprint+startsAt, 7일 보관), 조사 시작 시각(상한 계산), 안내 줄을 마지막으로 보낸 시각(종류별 시간당 1번),
+종료 보고를 기다리는 알람(closing.py, 7일 보관).
 응답기를 다시 켜도 이미 본 발생을 다시 조사하지 않는다.
 """
 
@@ -32,11 +33,13 @@ class State:
         self.seen: dict[str, str] = {}
         self.runs: list[str] = []
         self.notices: dict[str, str] = {}
+        self.open: list[dict[str, Any]] = []
         if path is not None and path.exists():
             data = json.loads(path.read_text(encoding="utf-8"))
             self.seen = dict(data.get("seen", {}))
             self.runs = list(data.get("runs", []))
             self.notices = dict(data.get("notices", {}))
+            self.open = list(data.get("open", []))
 
     # 이미 본 발생
     def is_seen(self, key: str) -> bool:
@@ -71,21 +74,22 @@ class State:
     def prune(self, now: datetime) -> None:
         self.seen = {k: v for k, v in self.seen.items() if now - datetime.fromisoformat(v) < timedelta(days=SEEN_DAYS)}
         self.runs = [run for run in self.runs if now - datetime.fromisoformat(run) < timedelta(days=2)]
+        self.open = [i for i in self.open if now - datetime.fromisoformat(i["starts_at"]) < timedelta(days=SEEN_DAYS)]
 
     def save(self) -> None:
         if self.path is None:
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temp = self.path.with_suffix(".tmp")
-        body = {"seen": self.seen, "runs": self.runs, "notices": self.notices}
+        body = {"seen": self.seen, "runs": self.runs, "notices": self.notices, "open": self.open}
         temp.write_text(json.dumps(body, ensure_ascii=False, indent=1), encoding="utf-8")
         os.replace(temp, self.path)
 
 
-def append_run(data_dir: Path, record: dict[str, Any], now: datetime) -> Path:
-    """조사 하나를 한 줄로 남긴다. 보고 본문이 들어 있으므로 저장소로 옮기지 않는다(절대 규칙 3)."""
+def append_run(data_dir: Path, record: dict[str, Any], now: datetime, kind: str = "runs") -> Path:
+    """조사(runs)나 종료 보고(closed) 하나를 한 줄로 남긴다. 보고 본문이 들어 있으므로 저장소로 옮기지 않는다(절대 규칙 3)."""
     data_dir.mkdir(parents=True, exist_ok=True)
-    path = data_dir / f"runs-{now.astimezone(KST):%Y-%m}.jsonl"
+    path = data_dir / f"{kind}-{now.astimezone(KST):%Y-%m}.jsonl"
     with path.open("a", encoding="utf-8") as out:
         out.write(json.dumps(record, ensure_ascii=False) + "\n")
     return path

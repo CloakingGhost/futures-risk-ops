@@ -37,6 +37,11 @@ ALERT_ACTIONS: dict[str, frozenset[tuple[str, str]]] = {
     "PodRestartingRepeatedly": frozenset({("stop", "collector")}),
 }
 
+# 조치를 실행할 구역. real = 실데이터(margin-watch), replay = 연습 구역(margin-watch-replay, 2026-12-19 사용자 결정).
+# 조치의 종류는 두 구역이 같다. 연습 구역 요청은 사람이 만든 것만 받는다(응답기는 연습 제안을 넘기지 않는다, U6).
+ENVS = ("real", "replay")
+REPLAY_MARK = "[연습용]"
+
 WHY_MAX = 200
 REQUEST_ID = re.compile(r"[0-9a-f]{8}")
 
@@ -79,6 +84,12 @@ class Request:
     why: str
     created_at: str  # UTC
     expires_at: str  # UTC
+    env: str = "real"
+
+    @property
+    def title(self) -> str:
+        """Slack 에 보이는 조치 이름. 연습 구역 요청은 앞에 표시한다."""
+        return f"{REPLAY_MARK} {self.spec.label}" if self.env == "replay" else self.spec.label
 
     @property
     def spec(self) -> ActionSpec:
@@ -95,6 +106,8 @@ class Request:
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
         data["alerts"] = list(self.alerts)
+        if self.env == "real":
+            del data["env"]  # 이 칸이 생기기 전(2026-12-19)의 요청과 지문이 같아야 한다
         return data
 
     @classmethod
@@ -109,6 +122,7 @@ class Request:
             why=str(data["why"]),
             created_at=str(data["created_at"]),
             expires_at=str(data["expires_at"]),
+            env=str(data.get("env", "real")),
         )
         validate(request)
         return request
@@ -123,14 +137,22 @@ def validate(request: Request) -> None:
         raise ProposalError(f"why is longer than {WHY_MAX} characters")
     if not (request.origin.startswith("ai:") or request.origin.startswith("cli:")):
         raise ProposalError("origin must be ai:<run> or cli:<user>")
+    if request.env not in ENVS:
+        raise ProposalError("environment is not allowed")
+    if request.env == "replay" and not request.origin.startswith("cli:"):
+        raise ProposalError("replay requests come only from a person")
     parse_utc(request.created_at)
     parse_utc(request.expires_at)
 
 
 def build_request(
-    proposal: dict[str, Any], *, origin: str, now: datetime, expiry_seconds: int, request_id: str | None = None
+    proposal: dict[str, Any], *, origin: str, now: datetime, expiry_seconds: int, request_id: str | None = None,
+    env: str = "real",
 ) -> Request:
-    """제안(응답기 inbox 파일 또는 CLI)을 요청으로. AI 제안은 알람-조치 대응표 안이어야 한다."""
+    """제안(응답기 inbox 파일 또는 CLI)을 요청으로. AI 제안은 알람-조치 대응표 안이어야 한다.
+
+    env 는 제안 내용이 아니라 부르는 쪽이 정한다(service.py: 받은편지함 종류).
+    """
     action, target = proposal.get("action"), proposal.get("target")
     if not isinstance(action, str) or not isinstance(target, str) or (action, target) not in ACTIONS:
         raise ProposalError(f"action not allowed: {action} {target}")
@@ -154,6 +176,7 @@ def build_request(
         why=" ".join(why.split())[:WHY_MAX],
         created_at=utc_text(now),
         expires_at=utc_text(now + timedelta(seconds=expiry_seconds)),
+        env=env,
     )
     validate(request)
     return request

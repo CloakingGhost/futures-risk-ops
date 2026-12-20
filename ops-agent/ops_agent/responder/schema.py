@@ -39,6 +39,8 @@ MAX_HYPOTHESES = 3
 MAX_EVIDENCE = 4
 MAX_NOT_CHECKED = 5
 WHY_MAX = 200
+SETTING_MAX = 80
+FIX_MAX = 300
 
 # 제안 조치(U5). 모델은 이 다섯 중 하나만 고를 수 있다. 실행은 사람이 승인해야 하고, 응답기·실행기가 다시 거른다.
 # 값 → (조치, 대상). 'none' 은 제안 없음
@@ -75,6 +77,14 @@ class ProposedAction(BaseModel):
     why: str = Field(max_length=WHY_MAX)
 
 
+class ManualFix(BaseModel):
+    """설정이 원인일 때 사람이 고칠 곳(2026-12-19). setting 은 환경변수·설정 이름 하나, fix 는 무엇이 잘못됐고 어떻게 확인해 고칠지. 없으면 둘 다 빈 글."""
+
+    model_config = ConfigDict(extra="forbid")
+    setting: str = Field(default="", max_length=SETTING_MAX)
+    fix: str = Field(default="", max_length=FIX_MAX)
+
+
 def _no_proposal() -> ProposedAction:
     return ProposedAction(action="none", hypothesis=0, why="")
 
@@ -92,6 +102,7 @@ class Report(BaseModel):
     # U7 M3. CLI 스키마에서는 필수, 기본값은 U7 전 형식의 보고를 읽으려는 것
     origin: Literal[ORIGINS] = "unknown"  # type: ignore[valid-type]
     runbook_step: int = Field(default=0, ge=0, le=MAX_RUNBOOK_STEP)
+    manual_fix: ManualFix = Field(default_factory=ManualFix)  # CLI 스키마에서는 필수
 
 
 def _string(max_length: int, min_length: int = 0) -> dict[str, Any]:
@@ -139,5 +150,6 @@ def json_schema(alerts: tuple[str, ...]) -> dict[str, Any]:
             ),
             "origin": {"type": "string", "enum": list(ORIGINS)},
             "runbook_step": {"type": "integer", "minimum": 0, "maximum": MAX_RUNBOOK_STEP},
+            "manual_fix": _object({"setting": _string(SETTING_MAX), "fix": _string(FIX_MAX)}),
         }
     )

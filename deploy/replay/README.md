@@ -59,7 +59,7 @@ kubectl --context k3d-margin-watch -n margin-watch-replay exec deploy/replayer -
 | DB | 리플레이 네임스페이스 안 postgres, 비밀번호는 `up.sh` 가 무작위로(화면·파일에 남기지 않음). NetworkPolicy 가 실 postgres 로 나가는 것을 막는다 |
 | KIS | `profile: replay` 는 KIS Secret 을 참조하지 않는다. 리플레이 네임스페이스에 KIS Secret 이 없다 |
 | 알람 | 실 규칙은 `namespace="margin-watch"` 만 본다. 리플레이 규칙은 `Replay*` 이름·`env: replay` 라벨이고 Alertmanager 는 이 이름을 Slack 으로 보내지 않는다 |
-| MCP·응답기 | MCP 는 시작 때 `MW_TARGET_NAMESPACE` 로 읽을 네임스페이스 하나를 고른다(기본 margin-watch). 쓰기(실행기)는 언제나 margin-watch 만 |
+| MCP·응답기 | MCP 는 시작 때 `MW_TARGET_NAMESPACE` 로 읽을 네임스페이스 하나를 고른다(기본 margin-watch). 실행기는 사람이 `--replay` 로 올리고 승인한 요청만 여기에 쓴다(2026-12-19). 쓰기 계정이 구역마다 다르고 서로의 네임스페이스에 권한이 없다(`manifests/operator-rbac.yaml`) |
 | 대시보드 | `namespace` 변수(기본 margin-watch) |
 | 이미지 | collector·risk 는 실데이터와 같은 GHCR 태그. 리플레이어는 로컬 빌드(`--build`, k3d 에 import) |
 

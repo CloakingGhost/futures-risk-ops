@@ -22,8 +22,10 @@ import java.util.Properties;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
 import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.bind.PropertySourcesPlaceholdersResolver;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.boot.convert.ApplicationConversionService;
+import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.io.ClassPathResource;
 
 /** 프로필 파일이 가리키는 도메인이 실전·모의투자에서 섞이지 않는지, 설정이 CollectorProperties 로 묶이는지 본다. 접속하지 않는다. */
@@ -67,7 +69,11 @@ class KisProfileConfigTest {
         for (Properties l : layers) {
             merged.putAll(l);
         }
-        return new Binder(List.of(new MapConfigurationPropertySource(merged)), null,
+        // 실제 시작처럼 ${SIMULATOR_HOST:127.0.0.1} 같은 자리를 먼저 푼다(주소 검사는 푼 값을 본다)
+        Map<String, Object> byName = new HashMap<>();
+        merged.forEach((k, v) -> byName.put(k.toString(), v));
+        return new Binder(List.of(new MapConfigurationPropertySource(merged)),
+                new PropertySourcesPlaceholdersResolver(List.of(new MapPropertySource("files", byName))),
                 ApplicationConversionService.getSharedInstance())
                 .bind("collector", CollectorProperties.class).get();
     }

@@ -65,8 +65,7 @@ def test_replay_reads_only_prefixed_alerts_with_the_replay_label_and_strips_the_
 
 
 def test_replay_fixture_run_goes_to_files_with_its_own_dir_and_target(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("SLACK_AI_WEBHOOK", "https://hooks.slack.com/services/FAKEREAL/FAKE/FAKE")
-    monkeypatch.delenv("SLACK_REPLAY_WEBHOOK", raising=False)
+    monkeypatch.delenv("SLACK_AI_WEBHOOK", raising=False)
     monkeypatch.setenv("FAKE_CLAUDE_SCENARIO", "ok")
     dump = tmp_path / "dump.json"
     monkeypatch.setenv("FAKE_CLAUDE_DUMP", str(dump))
@@ -76,36 +75,36 @@ def test_replay_fixture_run_goes_to_files_with_its_own_dir_and_target(tmp_path, 
     args = ["--target", "replay", "--fixture", str(replay_fixture(tmp_path)), "--data-dir", str(data), "--claude", FAKE]
     assert cli.main(args) == 0
     out = capsys.readouterr().out
-    assert out.startswith("[리플레이] [AI 분석] CollectorNoTradeInSession")
-    assert posted == []  # 실 웹훅을 읽지 않았고 #replay 웹훅도 없다
+    assert out.startswith("[연습용] [critical] CollectorNoTradeInSession")  # 알람이 먼저, AI 보고가 다음
+    assert out.index("[연습용] [AI 분석] CollectorNoTradeInSession") > 0
+    assert posted == []  # 웹훅이 없으면 파일로만
     reports = list((data / "reports").glob("*.md"))
-    assert len(reports) == 1 and "[리플레이]" in reports[0].read_text(encoding="utf-8")
+    assert len(reports) == 2 and all(r.read_text(encoding="utf-8").startswith("[연습용]") for r in reports)
     run = [json.loads(line) for f in data.glob("runs-*.jsonl") for line in f.read_text(encoding="utf-8").splitlines()]
     assert run and run[0]["target"] == "replay" and run[0]["alerts"] == ["CollectorNoTradeInSession"]
     seen = json.loads(dump.read_text(encoding="utf-8"))
     assert seen["target_namespace"] == "margin-watch-replay"  # MCP 서버가 물려받는 값
-    assert not seen["has_webhook"] and not seen["has_replay_webhook"]
+    assert not seen["has_webhook"]
     prompt_text = seen["argv"][seen["argv"].index("-p") + 1]
     assert "margin-watch-replay" in prompt_text and "리플레이 연습" in prompt_text
 
 
-def test_replay_posts_to_the_replay_webhook_only(tmp_path, monkeypatch, capsys):
+def test_replay_posts_to_the_same_channel_marked_as_drill(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("SLACK_AI_WEBHOOK", "https://hooks.slack.com/services/FAKEREAL/FAKE/FAKE")
-    monkeypatch.setenv("SLACK_REPLAY_WEBHOOK", "https://hooks.slack.com/services/FAKEREPLAY/FAKE/FAKE")
     monkeypatch.setenv("FAKE_CLAUDE_SCENARIO", "ok")
     posted: list[str] = []
     monkeypatch.setattr(cli.slack, "post", lambda url, text: posted.append((url, text)))
     args = ["--target", "replay", "--fixture", str(replay_fixture(tmp_path)), "--data-dir", str(tmp_path / "d"),
             "--claude", FAKE]
     assert cli.main(args) == 0
-    assert [url for url, _ in posted] == ["https://hooks.slack.com/services/FAKEREPLAY/FAKE/FAKE"]
-    assert posted[0][1].startswith("[리플레이] ")
+    assert [url for url, _ in posted] == ["https://hooks.slack.com/services/FAKEREAL/FAKE/FAKE"] * 2
+    assert all(text.startswith("[연습용] ") for _, text in posted)
 
 
 def test_replay_webhook_must_be_https(monkeypatch, caplog):
-    monkeypatch.setenv("SLACK_REPLAY_WEBHOOK", "http://FAKE")
+    monkeypatch.setenv("SLACK_AI_WEBHOOK", "http://FAKE")
     assert cli.main(["--target", "replay", "--once"], fetch=lambda names: []) == 2
-    assert "SLACK_REPLAY_WEBHOOK must be an https URL" in caplog.text and "FAKE" not in caplog.text
+    assert "SLACK_AI_WEBHOOK must be an https URL" in caplog.text and "FAKE" not in caplog.text
 
 
 def test_replay_once_dry_run_polls_replay_names(tmp_path, monkeypatch, capsys):
@@ -142,10 +141,13 @@ def test_replay_proposal_stays_in_the_report_and_never_reaches_the_executor(tmp_
         clock=lambda: START + timedelta(seconds=40), sleep=lambda s: None, investigator=investigator,
         actions_store=store, replay_mode=True,
     )
-    responder.handle([poll.Alert("CollectorNoTradeInSession", "fpFAKE", START, labels={"env": "replay"})])
-    assert len(sent) == 1
-    assert "재시작" in sent[0] or "collector" in sent[0]
-    assert "실행기에 넘기지 않는다" in sent[0] and "#approvals" not in sent[0]
+    item = poll.Alert("CollectorNoTradeInSession", "fpFAKE", START, "critical", {"env": "replay"}, "[리플레이] 꺼짐 <합성>", "설명")
+    responder.handle([item])
+    responder.handle([item])  # 계속 울려도 알람 글은 한 번
+    raw, report = sent
+    assert raw == "[critical] CollectorNoTradeInSession\n*꺼짐 &lt;합성&gt;*\n설명"
+    assert "재시작" in report or "collector" in report
+    assert "실행기에 넘기지 않는다" in report and "#approvals" not in report
     assert not any((tmp_path / "actions").rglob("*.json"))  # 받은편지함에 아무것도 없다
 
 
@@ -155,9 +157,9 @@ def test_prompt_marks_the_replay_environment():
     assert "margin-watch-replay" in prompt.build((a,), START, 30, replay=True)
 
 
-def test_child_env_drops_both_webhooks():
-    env = investigate.child_env({"SLACK_AI_WEBHOOK": "FAKE1", "SLACK_REPLAY_WEBHOOK": "FAKE2", "MW_TARGET_NAMESPACE": "margin-watch-replay"})
-    assert "SLACK_AI_WEBHOOK" not in env and "SLACK_REPLAY_WEBHOOK" not in env
+def test_child_env_drops_the_webhook():
+    env = investigate.child_env({"SLACK_AI_WEBHOOK": "FAKE1", "MW_TARGET_NAMESPACE": "margin-watch-replay"})
+    assert "SLACK_AI_WEBHOOK" not in env
     assert env["MW_TARGET_NAMESPACE"] == "margin-watch-replay"
 
 

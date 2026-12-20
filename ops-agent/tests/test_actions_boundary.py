@@ -18,7 +18,7 @@ WHEN = "2026-12-12T02:00:00Z"
 
 
 def test_restart_shape_is_a_fixed_patch_with_only_two_annotations():
-    argv = kube.operator_argv("restart", "risk", "a1b2c3d4", restarted_at=WHEN, dry_run=False)
+    argv = kube.operator_argv("restart", "risk", "a1b2c3d4", restarted_at=WHEN, dry_run=False, env="real")
     assert argv[:5] == ["kubectl", "--context", "k3d-margin-watch",
                         "--as=system:serviceaccount:margin-watch:ops-agent-operator", "--request-timeout=20s"]
     assert argv[5:12] == ["patch", "deployment", "risk", "-n", "margin-watch", "--type", "merge"]
@@ -30,7 +30,7 @@ def test_restart_shape_is_a_fixed_patch_with_only_two_annotations():
 
 @pytest.mark.parametrize(("action", "replicas"), [("stop", "0"), ("start", "1")])
 def test_scale_shape_is_collector_zero_or_one(action, replicas):
-    argv = kube.operator_argv(action, "collector", "a1b2c3d4", restarted_at=WHEN, dry_run=True)
+    argv = kube.operator_argv(action, "collector", "a1b2c3d4", restarted_at=WHEN, dry_run=True, env="real")
     assert argv[5:] == ["scale", "deployment/collector", f"--replicas={replicas}", "-n", "margin-watch",
                         "--dry-run=server"]
 
@@ -51,12 +51,12 @@ def test_scale_shape_is_collector_zero_or_one(action, replicas):
 )
 def test_anything_else_is_refused_before_kubectl(action, target, request_id):
     with pytest.raises(kube.KubectlError):
-        kube.operator_argv(action, target, request_id, restarted_at=WHEN, dry_run=False)
+        kube.operator_argv(action, target, request_id, restarted_at=WHEN, dry_run=False, env="real")
 
 
 def test_restart_time_is_checked_so_the_patch_body_cannot_be_injected():
     with pytest.raises(kube.KubectlError):
-        kube.operator_argv("restart", "risk", "a1b2c3d4", restarted_at='x"}},"spec":{"replicas":5', dry_run=False)
+        kube.operator_argv("restart", "risk", "a1b2c3d4", restarted_at='x"}},"spec":{"replicas":5', dry_run=False, env="real")
 
 
 def test_replicas_two_or_more_cannot_be_built():
@@ -68,6 +68,32 @@ def test_read_path_never_uses_the_operator_account_and_still_refuses_writes():
     for verb in ("patch", "scale", "rollout"):
         with pytest.raises(kube.KubectlError):
             kube.run_kubectl([verb, "deployment", "risk", "-n", "margin-watch"])
+
+
+@pytest.mark.parametrize(("action", "target"), sorted(ACTIONS))
+def test_each_environment_has_its_own_namespace_and_account(action, target):
+    """연습 요청은 실데이터 네임스페이스·계정을, 실데이터 요청은 연습 쪽 것을 쓰지 않는다."""
+    for env, mine, other in (("real", "margin-watch", "margin-watch-replay"), ("replay", "margin-watch-replay", "margin-watch")):
+        argv = kube.operator_argv(action, target, "a1b2c3d4", restarted_at=WHEN, dry_run=False, env=env)
+        assert argv[argv.index("-n") + 1] == mine and argv.count("-n") == 1
+        assert f"--as=system:serviceaccount:{mine}:ops-agent-operator" in argv
+        assert other not in argv and not any(f":{other}:" in item for item in argv)
+
+
+def test_environment_must_be_named_and_known():
+    with pytest.raises(TypeError):  # 빠뜨리면 실데이터로 가지 않고 오류
+        kube.operator_argv("start", "collector", "a1b2c3d4", restarted_at=WHEN, dry_run=False)
+    for env in ("", "margin-watch", "monitoring", "REPLAY"):
+        with pytest.raises(kube.KubectlError):
+            kube.operator_argv("start", "collector", "a1b2c3d4", restarted_at=WHEN, dry_run=False, env=env)
+
+
+def test_only_the_executor_facts_read_another_namespace():
+    users = sorted(path.relative_to(PACKAGE).as_posix() for path in PACKAGE.rglob("*.py")
+                   if path.name != "kube.py" and re.search(r"run_kubectl\([^\n]*namespace=", path.read_text(encoding="utf-8")))
+    assert users == ["actions/facts.py"]
+    with pytest.raises(kube.KubectlError):
+        kube.run_kubectl(["get", "pods", "-n", "monitoring", "-o", "json"], namespace="monitoring")
 
 
 def _imports_of(path: Path) -> set[str]:

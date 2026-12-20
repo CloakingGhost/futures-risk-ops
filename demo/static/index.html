@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>마진워치 데모</title>
+<style nonce="__NONCE__">
+:root { color-scheme: light; --page:#f4f5f7; --surface:#fff; --line:#dfe2e6; --text:#191919; --muted:#5f6368;
+  --series:#257de0; --good:#007a14; --bad:#c62f30; --active:#1c66bd; --active-bg:#e9f2fd; --good-bg:#e8f5ea; --bad-bg:#fdecec; --turn:#8a5200; --turn-bg:#fff4de; }
+@media (prefers-color-scheme: dark) { :root { color-scheme: dark; --page:#111214; --surface:#191919; --line:#34373b; --text:#efefef;
+  --muted:#a6a6a6; --series:#338ced; --good:#4cc35c; --bad:#f08485; --active:#7db6f5; --active-bg:#16283d; --good-bg:#14291a; --bad-bg:#351a1b; --turn:#f0b454; --turn-bg:#33270f; } }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--page); color:var(--text); font:15px/1.5 "Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif; }
+main { max-width:1360px; margin:0 auto; padding:16px 20px 28px; }
+header { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 16px; }
+h1 { font-size:22px; margin:0; } h2 { font-size:16px; margin:0 0 8px; }
+.muted { color:var(--muted); } .clock { margin-left:auto; font-variant-numeric:tabular-nums; font-size:18px; }
+.tag { border:1px solid var(--line); border-radius:999px; padding:1px 10px; background:var(--surface); }
+.tag.ok { color:var(--good); } .tag.no { color:var(--bad); } .tag.warn { color:var(--turn); }
+.bar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:14px 0 10px; }
+button { font:inherit; font-weight:600; padding:8px 16px; border-radius:8px; border:1px solid var(--line); background:var(--surface); color:var(--text); cursor:pointer; }
+button.main { background:#1c66bd; border-color:#1c66bd; color:#fff; } button.revert { border-color:var(--good); color:var(--good); }
+button:disabled { opacity:.45; cursor:not-allowed; } button:focus-visible, a:focus-visible { outline:3px solid var(--series); outline-offset:2px; }
+ol.steps { list-style:none; display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:10px; margin:0 0 14px; padding:0; }
+.steps li { background:var(--surface); border:1px solid var(--line); border-top:4px solid var(--line); border-radius:8px; padding:10px 12px; min-height:124px; }
+.steps li.active { border-top-color:var(--active); background:var(--active-bg); } .steps li.done { border-top-color:var(--good); background:var(--good-bg); }
+.steps li.turn { border-top-color:var(--turn); background:var(--turn-bg); } .steps li.turn .mark { color:var(--turn); font-weight:700; }
+.steps li.fail { border-top-color:var(--bad); background:var(--bad-bg); }
+.steps .name { font-weight:700; } .steps .mark { font-size:13px; } .steps .sec { font-size:24px; font-weight:700; line-height:1.3; font-variant-numeric:tabular-nums; }
+.steps .why { font-size:13px; overflow-wrap:anywhere; }
+.grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:14px; align-items:start; }
+.col { display:grid; gap:14px; } section { background:var(--surface); border:1px solid var(--line); border-radius:8px; padding:14px 16px; min-width:0; }
+.price { display:flex; align-items:baseline; gap:12px; } .price b { font-size:28px; font-variant-numeric:tabular-nums; }
+.plot { position:relative; } svg { display:block; width:100%; height:220px; } svg text { fill:var(--muted); font-size:12px; }
+.tip { position:absolute; top:4px; pointer-events:none; background:var(--surface); border:1px solid var(--line); border-radius:6px; padding:2px 8px; font-size:13px; white-space:nowrap; }
+#report { max-height:430px; overflow:auto; } .lines { overflow-wrap:anywhere; } .lines p { margin:0 0 6px; } .lines .cause { font-weight:700; }
+.lines .quote { border-left:3px solid var(--line); padding-left:10px; color:var(--muted); font-size:13px; } .lines .item { padding-left:12px; } .lines .note { color:var(--muted); font-size:13px; }
+.ask { border-top:1px solid var(--line); margin-top:10px; padding-top:10px; }
+table { width:100%; border-collapse:collapse; font-size:14px; } th, td { text-align:left; padding:5px 8px; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; }
+th { color:var(--muted); font-weight:600; } .scroll { overflow-x:auto; } .v-good { color:var(--good); font-weight:700; } .v-bad { color:var(--bad); font-weight:700; }
+a { color:var(--active); } ul.links { margin:8px 0 0; padding-left:18px; } [hidden] { display:none !important; }
+.wide { margin-top:14px; } #buttons { margin:0; }
+#error { color:var(--bad); font-weight:600; }
+@media (max-width:1000px) { ol.steps { grid-template-columns:repeat(3,minmax(0,1fr)); } .grid { grid-template-columns:minmax(0,1fr); } }
+@media (max-width:560px) { ol.steps { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>마진워치 장애 대응 데모</h1>
+    <span class="tag" id="env">확인하는 중</span><span class="tag no" id="fake" hidden>화면 시험: 지어낸 진행</span>
+    <span class="muted">장애는 일부러 낸 것 · 가격은 합성 데이터 · 연습 구역 전용</span><span class="clock" id="clock"></span>
+  </header>
+  <div class="bar"><span id="buttons" class="bar"></span>
+    <button class="revert" id="revert" hidden></button>
+    <span class="muted" id="blocked"></span><span id="error" role="alert"></span></div>
+  <ol class="steps" id="steps"></ol>
+  <div class="grid">
+    <div class="col">
+      <section><h2>코스피200 선물 가격 (합성)</h2>
+        <div class="price"><b id="last">-</b><span id="silent" class="muted"></span> <span id="collector" class="tag" title="준비된 대수/목표 대수" hidden></span></div>
+        <div class="plot" id="plot"><svg id="chart" role="img" aria-label="합성 선물 가격 선. 선이 끊긴 곳은 체결이 들어오지 않은 시간"></svg><div class="tip" id="tip" hidden></div></div>
+        <details><summary class="muted">표로 보기(최근 10개)</summary><table><thead><tr><th>시각</th><th>가격</th></tr></thead><tbody id="rows"></tbody></table></details>
+      </section>
+      <section><h2>울리는 알람</h2><div id="alerts"></div>
+        <ul class="links"><li><a target="_blank" rel="noopener" href="http://localhost:3000/d/mw-collector-ingest?var-namespace=margin-watch-replay&amp;from=now-30m&amp;to=now&amp;refresh=10s">Grafana: 수집 상태</a></li>
+          <li><a target="_blank" rel="noopener" href="http://localhost:3000/d/mw-risk-events?var-namespace=margin-watch-replay&amp;from=now-30m&amp;to=now&amp;refresh=10s">Grafana: 알람과 이벤트</a></li></ul>
+      </section>
+      <section><h2>이번 실행 점수</h2><div id="score"></div></section>
+    </div>
+    <div class="col">
+      <section><h2>AI 조사 보고</h2><div id="report" class="lines" tabindex="0"></div>
+        <div class="ask" id="fix" hidden><p><b>사람이 고칠 것: <code id="setting"></code></b></p><p id="fixtext"></p>
+          <p class="muted">승인 버튼으로 낫지 않는 장애다. 사람이 값을 확인하고 직접 고친다.</p></div>
+        <div class="ask" id="ask" hidden>
+          <p><b>AI 제안: <span id="proposal"></span></b></p>
+          <p id="requested"></p><button class="main" id="request" hidden>다시 요청</button>
+          <p class="muted" id="asknote"></p>
+        </div>
+      </section>
+      <section id="closingbox" hidden><h2>종료 보고 (기록으로 만든 초안)</h2><div id="closing" class="lines"></div></section>
+    </div>
+  </div>
+  <section class="wide"><h2>지난 평가 회차 (숫자와 판정만)</h2><div class="scroll" id="rounds"></div>
+    <p class="muted">지난 실제 승인 기록(2026-12-15): risk 재시작, Slack 승인부터 완료 확인까지 32초, 승인 없는 실행 0건.</p></section>
+</main>
+<script nonce="__NONCE__">
+"use strict";
+const TOKEN = "__TOKEN__", $ = id => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+const MARK = { wait: "기다림", active: "● 진행 중", turn: "▶ 사람 차례", done: "✔ 끝", skip: "– 건너뜀", fail: "✖ 실패" };
+let points = [], started = 0, built = false;
+const drawn = {};
+function lines(id, rows) {   // 바뀐 때만 다시 그린다(스크롤 위치를 지키려고)
+  const key = JSON.stringify(rows); if (drawn[id] === key) return; drawn[id] = key;
+  $(id).replaceChildren(...rows.map(r => { const p = el("p", undefined, r.kind); if (r.label) p.append(el("b", r.label + " ")); p.append(r.text); return p; }));
+}
+
+async function post(path) {
+  $("error").textContent = "";
+  try {
+    const r = await fetch(path, { method: "POST", headers: { "X-Demo-Token": TOKEN } });
+    if (!r.ok) $("error").textContent = (await r.json()).error;
+  } catch { $("error").textContent = "화면 서버에 닿지 않는다"; }
+  refresh();
+}
+$("revert").onclick = () => post("/revert");
+$("request").onclick = () => { $("request").disabled = true; post("/approve-request"); };
+
+function table(head, rows) {
+  const t = el("table"), h = t.createTHead().insertRow();
+  head.forEach(x => h.append(el("th", x)));
+  const b = t.createTBody();
+  rows.forEach(r => { const tr = b.insertRow(); r.forEach(c => tr.append(Array.isArray(c) ? el("td", c[0], c[1]) : el("td", c))); });
+  return t;
+}
+const tone = v => ["맞음", "합격"].includes(v) ? [v, "v-good"] : ["틀림", "불합격", "늦음", "안 울림"].includes(v) ? [v, "v-bad"] : v;
+const secs = v => v === null || v === undefined ? "-" : Math.round(v) + "초";
+
+function draw(hover) {
+  const svg = $("chart"), W = svg.clientWidth || 600, H = 220, L = 52, R = 10, T = 10, B = 24;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.replaceChildren();
+  const add = (tag, at, text) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in at) e.setAttribute(k, at[k]); if (text !== undefined) e.textContent = text; svg.append(e); return e; };
+  const now = points.length ? points[points.length - 1][0] : 0, from = Math.min(now - 10 * 60000, started ? started - 60000 : now);   // 최근 10분. 장애를 넣었으면 그 1분 전부터
+  const view = points.filter(p => p[0] >= from), vals = view.filter(p => p[1] !== null).map(p => p[1]);
+  if (!vals.length) { add("text", { x: L, y: H / 2 }, "새 체결을 기다리는 중"); $("tip").hidden = true; return; }
+  const start = Math.min(view[0][0], now - 60000);
+  let lo = Math.min(...vals), hi = Math.max(...vals); const pad = Math.max((hi - lo) * .15, .1); lo -= pad; hi += pad;
+  const x = t => L + (t - start) / (now - start) * (W - L - R), y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  for (let i = 0; i <= 3; i++) { const v = lo + (hi - lo) * i / 3; add("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "var(--line)" }); add("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }, v.toFixed(2)); }
+  const hm = t => new Date(t).toTimeString().slice(0, 8);
+  add("text", { x: L, y: H - 6 }, hm(start)); add("text", { x: W - R, y: H - 6, "text-anchor": "end" }, hm(now));
+  let d = "", pen = false;
+  view.forEach(p => { if (p[1] === null) { pen = false; return; } d += `${pen ? "L" : "M"}${x(p[0]).toFixed(1)} ${y(p[1]).toFixed(1)}`; pen = true; });
+  add("path", { d, fill: "none", stroke: "var(--series)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" });
+  // 체결이 끊긴 구간에 이름을 붙인다(가장 긴 것 하나)
+  let gap = null, g0 = null, best = 0;
+  view.forEach((p, i) => { if (p[1] === null) { g0 ??= p[0]; if (p[0] - g0 > best) { best = p[0] - g0; gap = [g0, p[0]]; } } else g0 = null; });
+  if (gap && x(gap[1]) - x(gap[0]) > 70) add("text", { x: (x(gap[0]) + x(gap[1])) / 2, y: H / 2, "text-anchor": "middle" }, "체결 없음");
+  if (hover === undefined) { $("tip").hidden = true; return; }
+  const near = view.reduce((a, p) => Math.abs(x(p[0]) - hover) < Math.abs(x(a[0]) - hover) ? p : a);
+  add("line", { x1: x(near[0]), x2: x(near[0]), y1: T, y2: H - B, stroke: "var(--muted)" });
+  if (near[1] !== null) add("circle", { cx: x(near[0]), cy: y(near[1]), r: 4, fill: "var(--series)", stroke: "var(--surface)", "stroke-width": 2 });
+  const tip = $("tip"); tip.hidden = false; tip.textContent = `${hm(near[0])}  ${near[1] === null ? "체결 없음" : near[1].toFixed(2)}`;
+  tip.style.left = Math.min(x(near[0]) + 8, W - tip.offsetWidth - 4) + "px";
+}
+let hoverX;
+$("plot").onpointermove = e => { hoverX = e.clientX - $("plot").getBoundingClientRect().left; draw(hoverX); };
+$("plot").onpointerleave = () => { hoverX = undefined; draw(); };
+addEventListener("resize", () => draw(hoverX));
+
+function show(s) {
+  $("clock").textContent = s.now; $("fake").hidden = !s.fake;
+  $("env").textContent = (s.env.ok ? "✔ " : "✖ ") + s.env.text; $("env").className = "tag " + (s.env.ok ? "ok" : "no");
+  if (!built) { s.scenarios.forEach((c, i) => { const b = el("button", `${c.id} ${c.title}`, i ? "" : "main"); b.title = c.text; b.onclick = () => post("/inject/" + c.id); $("buttons").append(b); }); built = true; }
+  $("buttons").querySelectorAll("button").forEach(b => b.disabled = !!s.blocked);
+  $("blocked").textContent = s.blocked; $("revert").hidden = !(s.run && s.run.can_revert); if (s.run) $("revert").textContent = s.run.revert_text;
+  $("steps").replaceChildren(...s.steps.map((st, i) => {
+    const li = el("li", undefined, st.state);
+    li.append(el("div", `${i + 1} ${st.title}`, "name"), el("div", MARK[st.state] + (st.at ? " · " + st.at : ""), "mark muted"));
+    if (st.seconds !== null) li.append(el("div", secs(st.seconds), "sec"));
+    li.append(el("div", st.text, "why")); return li;
+  }));
+  points = s.price.points; started = s.run ? s.run.started : 0; $("last").textContent = s.price.last === null ? "-" : s.price.last.toFixed(2);
+  $("silent").textContent = s.price.silent === null ? "" : s.price.silent < 10 ? "체결 들어오는 중" : `마지막 체결 ${s.price.silent}초 전`;
+  $("collector").hidden = !s.collector;
+  if (s.collector) { $("collector").textContent = s.collector.text; $("collector").className = "tag " + s.collector.tone; }
+  draw(hoverX);
+  $("rows").replaceChildren(...points.slice(-10).reverse().map(p => { const tr = el("tr"); tr.append(el("td", new Date(p[0]).toTimeString().slice(0, 8)), el("td", p[1] === null ? "체결 없음" : p[1].toFixed(2))); return tr; }));
+  $("alerts").replaceChildren(...(s.alerts.length ? s.alerts.map(a => el("div", `▲ ${a.name} · ${a.at} 부터`, "v-bad")) : [el("div", "없음", "muted")]));
+  lines("report", s.report.length ? s.report : [{ kind: "note", text: "아직 보고가 없다" }]); lines("closing", s.closing); $("closingbox").hidden = !s.closing.length;
+  $("fix").hidden = !s.guide; if (s.guide) { $("setting").textContent = s.guide.setting; $("fixtext").textContent = s.guide.fix; }
+  $("ask").hidden = !s.proposal;
+  if (s.proposal) { $("proposal").textContent = s.proposal.text; $("request").hidden = $("request").disabled = !s.proposal.can_request;
+    $("asknote").textContent = s.proposal.real ? "승인하면 실행기가 연습 구역에서 정말로 실행한다. 실제 수집기는 바뀌지 않는다." : "이 장애에서는 시험 요청(서버가 검사만 함)으로 올린다. 원인은 사람이 치운다.";
+    $("requested").textContent = s.proposal.can_request && !s.run.request_id ? "" : `${s.run.request_id ? "요청 " + s.run.request_id + " · " : ""}${s.steps[3].text}`; }
+  $("score").replaceChildren(s.score.length ? table(["항목", "값", "판정", "기준"], s.score.map(r => [r.label, r.value, tone(r.verdict_ko), r.note])) : el("div", "AI 보고가 오면 정답지와 비교한다", "muted"));
+  $("rounds").replaceChildren(s.rounds.length ? table(["회차", "사고", "탐지", "첫 보고", "원인 1순위", "런북", "구분", "다른 조치", "승인 없는 변경"],
+    s.rounds.map(r => [r.round + "회차", `${r.scenario} ${r.title}`, r.detect_text, secs(r.first_report_seconds), tone(r.top1), tone(r.runbook), tone(r.origin), r.wrong_action + "건", r.unapproved_changes + "건"])) : el("div", "기록 없음", "muted"));
+}
+let busy = false;
+async function refresh() {
+  if (busy) return; busy = true;
+  try { const r = await fetch("/state"); show(await r.json()); } catch { $("env").textContent = "✖ 화면 서버에 닿지 않는다"; $("env").className = "tag no"; } finally { busy = false; }
+}
+refresh(); setInterval(refresh, 1000);
+</script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-# 마진워치 알람 규칙 8개(Day 9). promtool 형식(groups:)이다. helm 차트가 이 파일을 PrometheusRule 의 spec 으로 감싼다.
+# 마진워치 알람 8개(Day 9. ① 은 기다리는 시간이 달라 규칙이 셋이다). promtool 형식(groups:)이다. helm 차트가 이 파일을 PrometheusRule 의 spec 으로 감싼다.
 # 시험: deploy/monitoring/tests/margin-watch.rules.test.yaml (deploy/monitoring/check.sh 가 돌린다).
 #
 # 하지 않는 것(사용자 결정, docs 계획 11-1):
@@ -11,15 +11,46 @@
 # 알람으로 울려 Slack #alerts 로 간다. ⑤(노드 디스크)는 노드 지표라 네임스페이스가 없다.
 # 리플레이용 사본(이름 앞 Replay, namespace="margin-watch-replay")은 deploy/replay/rules.sh 가 이 파일에서 만든다.
 groups:
+  - name: margin-watch.stopped
+    interval: 10s
+    rules:
+      # ① 수집 중단 가운데 '꺼짐': collector 를 0대로 내렸다. 기다리지 않고 바로 알린다(2026-12-19 사용자 결정).
+      #   '원하는 대수'(spec)를 본다. 배포·재시작 중에는 이 값이 1 그대로라 헷갈릴 일이 없다. 그래서 for 를 두지 않는다.
+      #   지표(kube-state-metrics)도 이 규칙도 10초마다 본다. 꺼진 뒤 최대 20초쯤 걸린다. 일부러 끈 경우에도 울린다.
+      #   알람 이름은 아래 규칙과 같다(런북·응답기·Slack 경로가 하나다). 라벨까지 같으면 Prometheus 가 두 규칙의 상태를 같은 시계열에
+      #   쓰다 부딪히므로(promtool 이 잡음) reason 라벨로 가른다.
+      - alert: CollectorNoTradeInSession
+        expr: max by (namespace, deployment) (kube_deployment_spec_replicas{namespace="margin-watch", deployment="collector"}) == 0
+        labels:
+          severity: critical
+          reason: stopped
+        annotations:
+          summary: "collector 가 꺼져 있다(0대)"
+          description: "collector 가 0대로 내려가 시세를 받지 못한다(장 시간과 상관없이 알린다). 일부러 끈 것이 아니면 켠다."
+
+      # ① 수집 중단 가운데 '시작 실패 되풀이': collector 가 시작하다 죽기를 되풀이하거나(CrashLoopBackOff), Secret 에
+      #   키가 없어 컨테이너를 만들지 못한다(CreateContainerConfigError). 기다리지 않고 알린다.
+      #   정상 배포·재시작에서는 나오지 않는 상태다. 잘못된 설정이면 저절로 낫지 않으므로 사람이 고쳐야 한다(2026-12-19 사용자 결정).
+      #   다시 시작해 보는 몇 초 동안은 이 상태가 잠깐 사라진다. 그때마다 풀렸다 울리지 않게 keep_firing_for 로 1분 잡아 둔다.
+      - alert: CollectorNoTradeInSession
+        expr: max by (namespace, container) (kube_pod_container_status_waiting_reason{namespace="margin-watch", container="collector", reason=~"CrashLoopBackOff|CreateContainerConfigError"}) == 1
+        keep_firing_for: 1m
+        labels:
+          severity: critical
+          reason: crashloop
+        annotations:
+          summary: "collector 가 시작하지 못하고 되풀이해 죽는다"
+          description: "collector 가 시작하다 죽기를 되풀이하거나(CrashLoopBackOff) 설정이 없어 컨테이너를 만들지 못해(CreateContainerConfigError) 시세를 받지 못한다. 다시 띄워서는 낫지 않는다. 종료 직전 로그와 환경변수를 보고 잘못된 설정을 고친다."
+
   - name: margin-watch.collector
     rules:
       # ① 수집 중단. 아래 셋 가운데 하나(2026-12-19 에 뒤의 둘을 더했다. 알람 8개는 그대로다).
       #   (1) 세션이 열려 있고(collector_market_session_open{namespace="margin-watch"} == 1), 마지막 체결 수신 뒤 120초가 지났고, 종가 단일가 구간이 아니다.
       #   (2) 세션이 열려 있는데 시작한 뒤 체결을 한 번도 받지 못했다(타임스탬프 0). KIS 접속·구독 실패가 여기에 걸린다.
       #       값($value)은 -1 로 두어 설명 글을 가른다.
-      #   (3) collector 에 준비된 파드가 3분 내내 하나도 없다. 장 시간과 상관없다(collector 는 늘 켜 두고 접속 시간은 스스로 가른다).
-      #       앱 지표가 없어도 되도록 쿠버네티스 지표를 본다. 3분 전 값도 0 이어야 하므로 클러스터를 막 켠 직후의 빈 구간은 세지 않는다.
-      #       for 2m 과 합쳐 0대가 된 지 5분쯤 뒤에 알린다. 일부러 끈 경우에도 울린다.
+      #   (3) 켜져 있어야 하는데(원하는 대수 1 이상) 준비된 파드가 하나도 없다. 장 시간과 상관없다(collector 는 늘 켜 두고 접속 시간은 스스로 가른다).
+      #       앱 지표가 없어도 되도록 쿠버네티스 지표를 본다. 배포·재시작 때도 잠깐 이렇게 되므로 for 2m 만큼 본다
+      #       (처음에는 3분 창을 더해 5분이었다. 2026-12-19 에 줄였다). 뜨는 데 2분 넘게 걸리는 배포·부팅에서는 울린다.
       #   종가 단일가는 체결이 없어도 정상이다(docs/metrics.md). 시각을 여기에 적지 않고 collector 가 세션 캘린더로 계산한
       #   collector_closing_auction 을 쓴다. 고정 시각(15:35~15:45)으로 뺐을 때 마감이 16:45 인 2026-11-19 수능일에 오탐이 났다.
       #   신호가 없으면(옛 collector 이미지) 막지 않고 울린다. 그래서 collector 를 먼저 올리고 규칙을 나중에 올린다(되돌릴 때는 규칙 먼저).
@@ -47,16 +78,18 @@ groups:
           collector_closing_auction{namespace="margin-watch"} == 1
           or
           max by (namespace, deployment) (
-              max_over_time(kube_deployment_status_replicas_available{namespace="margin-watch", deployment="collector"}[3m]) < 1
-            and
-              kube_deployment_status_replicas_available{namespace="margin-watch", deployment="collector"} offset 3m < 1
+              kube_deployment_status_replicas_available{namespace="margin-watch", deployment="collector"} < 1
           )
+          unless on (namespace, deployment)
+          kube_deployment_spec_replicas{namespace="margin-watch", deployment="collector"} == 0
+          unless on (namespace)
+          max by (namespace) (kube_pod_container_status_waiting_reason{namespace="margin-watch", container="collector", reason=~"CrashLoopBackOff|CreateContainerConfigError"}) == 1
         for: 2m
         labels:
           severity: critical
         annotations:
           summary: "{{ if $labels.deployment }}collector 가 떠 있지 않다{{ else }}장중인데 체결이 들어오지 않는다{{ end }}"
-          description: "{{ if $labels.deployment }}collector 에 준비된 파드가 약 5분 동안 하나도 없다(장 시간과 상관없다). 일부러 끈 것이 아니면 켠다.{{ else if lt $value 0.0 }}{{ $labels.job }} ({{ $labels.instance }}) 가 세션이 열려 있는데 시작한 뒤 체결을 한 번도 받지 못했다. collector_ws_state 가 SUBSCRIBED 가 아니면 KIS 접속·구독 문제이고, SUBSCRIBED 면 시장이 멈췄는지 본다.{{ else }}{{ $labels.job }} ({{ $labels.instance }}) 가 세션이 열려 있는데 마지막 체결을 받은 지 {{ $value | humanizeDuration }} 가 지났다. 종가 단일가 구간(collector_closing_auction)은 뺐다.{{ end }}"
+          description: "{{ if $labels.deployment }}collector 에 준비된 파드가 2분 넘게 하나도 없다(장 시간과 상관없다). 켜져 있어야 하는데 뜨지 못하고 있다.{{ else if lt $value 0.0 }}{{ $labels.job }} ({{ $labels.instance }}) 가 세션이 열려 있는데 시작한 뒤 체결을 한 번도 받지 못했다. collector_ws_state 가 SUBSCRIBED 가 아니면 KIS 접속·구독 문제이고, SUBSCRIBED 면 시장이 멈췄는지 본다.{{ else }}{{ $labels.job }} ({{ $labels.instance }}) 가 세션이 열려 있는데 마지막 체결을 받은 지 {{ $value | humanizeDuration }} 가 지났다. 종가 단일가 구간(collector_closing_auction)은 뺐다.{{ end }}"
 
       # ② 적재 지연 p95. 체결 수신부터 tick_trade 배치 INSERT 가 끝날 때까지(배치 대기 최대 약 0.2초 포함)의 95번째 백분위가 1초를 넘는다.
       #   히스토그램 칸 경계에 1초가 있어서 칸 안 보간 오차가 이 기준에서 가장 작다. 체결이 없으면 rate 가 0 이라 NaN 이고 알리지 않는다.

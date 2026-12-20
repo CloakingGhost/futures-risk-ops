@@ -45,7 +45,7 @@ class Executor:
         audit: AuditLog,
         *,
         clock: Callable[[], datetime],
-        facts: Callable[[datetime], Facts],
+        facts: Callable[[datetime, str], Facts],  # (지금, 구역)
         write_runner: kube.Runner | None = None,
         read_runner: kube.Runner | None = None,
         sleep: Callable[[float], None] | None = None,
@@ -91,7 +91,7 @@ class Executor:
         now = self.clock()
         if request.expired(now):
             return self._deny(request.id, "expired")
-        facts = self.facts(now)
+        facts = self.facts(now, request.env)
         reason = guards.check(request, now, facts, lines, self.cfg)
         if reason:
             return self._deny(request.id, reason)
@@ -101,6 +101,7 @@ class Executor:
             "action": request.action,
             "target": request.target,
             "dry_run": dry_run,
+            "env": request.env,
             "request_hash": request.hash,
             "expires_at": request.expires_at,
             "approval_seq": grant.approval_seq,
@@ -113,6 +114,7 @@ class Executor:
                 request.id,
                 restarted_at=utc_text(now),
                 dry_run=dry_run,
+                env=request.env,
                 runner=self.write_runner,
             )
         except kube.KubectlError as error:
@@ -124,17 +126,17 @@ class Executor:
             line = self.audit.append("executed_dry_run", actor=ACTOR, request_id=request.id)
             return Outcome("executed_dry_run", line=line)
         self.audit.append("executed", actor=ACTOR, request_id=request.id)
-        return self._verify(request.id, request.target)
+        return self._verify(request.id, request.target, request.env)
 
-    def _verify(self, request_id: str, target: str) -> Outcome:
+    def _verify(self, request_id: str, target: str, env: str) -> Outcome:
         """읽기 계정으로 rollout 이 끝났는지 본다. collector 를 세션 중에 띄웠으면 구독까지."""
         started = self.clock()
         while True:
             done = False
             try:
-                done = rollout_done(read_deployment(target, self.read_runner))
+                done = rollout_done(read_deployment(target, self.read_runner, env=env))
                 if done and target == "collector":
-                    facts = self.facts(self.clock())
+                    facts = self.facts(self.clock(), env)
                     if facts.session_open and facts.collector_replicas != 0:
                         done = facts.not_subscribed_seconds == 0
             except (kube.KubectlError, ValueError, KeyError):
