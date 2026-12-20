@@ -53,53 +53,43 @@ flowchart TD
 - 설정 오류(환경변수 오타 등)는 어느 변수를 확인해야 하는지까지만 알려 주고, 값은 사람이 고친다.
 - 해석은 틀릴 수 있다. 조치 전에 사람이 런북의 확인 명령으로 확인한다.
 
+AI 가 읽는 도구(MCP)의 기능, 모델, 연결하고 직접 써 보는 방법은 **[docs/mcp.md](docs/mcp.md)**.
+
 ## 전체 구조
 
+모두 내 PC 에서 돈다. 밖에 있는 것은 KIS, Slack, Claude 모델이다. 보기 쉽게 두 장으로 나눴다.
+
+**수집과 관측**
+
 ```mermaid
-flowchart LR
-  KIS[KIS Open API<br/>웹소켓·REST]
-  subgraph PC["내 PC"]
-    subgraph K3D["k3d 클러스터"]
-      subgraph APP["margin-watch"]
-        C[collector]
-        DB[(PostgreSQL)]
-        K[risk API]
-        B[pg-backup<br/>매일 06:30]
-      end
-      subgraph MONNS["monitoring"]
-        PR[Prometheus]
-        LO[Loki ← Alloy]
-        AM[Alertmanager]
-        G[Grafana]
-      end
-    end
-    R[AI 응답기<br/>claude -p + MCP]
-    X[승인 실행기]
-    BK[PC 백업 복사본<br/>매일 16:15]
-  end
-  SL[Slack]
-  U((사람))
-  KIS --> C
-  C --> DB
-  K --> DB
-  DB --> B --> BK
-  C -->|지표| PR
-  K -->|지표| PR
-  APP -.->|로그| LO
-  PR --> AM --> SL
-  PR --> G
-  LO --> G
-  AM --> R
-  R -.->|읽기만| PR
-  R -.->|읽기만| LO
-  R -.->|읽기만| APP
-  R --> SL
-  R -->|제안| X
-  X <-->|승인 요청·버튼| SL
-  X -->|승인된 조치만| APP
-  U <--> SL
-  U --> G
+flowchart TB
+  KIS[KIS Open API] --> C[collector]
+  C --> DB[(PostgreSQL)]
+  DB --> K[risk API]
+  DB --> B[pg-backup 06:30] --> BK[PC 복사 16:15]
+  C & K -->|지표| PR[Prometheus]
+  C & K & DB -.->|로그| LO[Alloy → Loki]
+  PR & LO --> G[Grafana]
+  PR --> AM[Alertmanager] --> SL[Slack #alerts]
 ```
+
+**AI 조사와 조치**
+
+```mermaid
+flowchart TB
+  AM[Alertmanager] --> R[AI 응답기]
+  R --> CL[Claude<br/>claude -p]
+  U((사람)) -.->|직접 물을 때| CL
+  CL --> MCP["MCP 서버 3개 (읽기 전용)<br/>mw-prometheus · mw-loki · mw-k8s"]
+  MCP -.->|읽기| OBS[지표·로그·파드 상태]
+  R -->|보고| SL[Slack]
+  R -->|제안| X[승인 실행기]
+  U -->|승인| SL
+  SL <--> X
+  X -->|승인된 조치만| APP[collector · risk]
+```
+
+MCP 서버는 네트워크 서버가 아니다. Claude 가 필요할 때 PC 에서 띄우고 끝나면 꺼지며, 여는 포트가 없다([docs/mcp.md](docs/mcp.md)).
 
 배포는 따로 흐른다.
 
@@ -124,7 +114,7 @@ flowchart LR
 | 시험 | JUnit, Testcontainers, pytest, Toxiproxy(연습 구역) |
 | 실행 환경 | Docker Compose, k3d(k3s v1.32.5), Helm |
 | 관측 | Prometheus·Alertmanager·Grafana(kube-prometheus-stack 92.18.0), Loki 7.5.0, Alloy 1.15.0 |
-| AI | Claude Code(`claude -p`), MCP 읽기 서버 3개(지표·로그·쿠버네티스) |
+| AI | Claude Code(`claude -p`), MCP 읽기 서버 3개(지표·로그·쿠버네티스, [docs/mcp.md](docs/mcp.md)) |
 | 배포 | GitHub Actions, GHCR, Argo CD 3.4.16(core), gitleaks, Trivy |
 | 알림·승인 | Slack(Incoming Webhook, Socket Mode) |
 
