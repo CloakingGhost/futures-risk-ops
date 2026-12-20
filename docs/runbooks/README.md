@@ -2,6 +2,8 @@
 
 알람이 울리면 이 폴더에서 알람 이름과 같은 파일을 연다. 순서는 증상 → 확인 명령 → 조치 → 되돌리기 → 보고 대상이다. 알람 규칙은 `deploy/helm/margin-watch-rules/files/margin-watch.rules.yaml`.
 
+어떤 경우들이 있는지 한 번에 보려면 [런북에는 어떤 경우가 있나](../runbook-cases.md).
+
 | # | 알람 | 뜻 |
 |---|---|---|
 | ① | [CollectorNoTradeInSession](CollectorNoTradeInSession.md) | 장중 체결 수신 중단 |
