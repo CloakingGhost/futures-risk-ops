@@ -71,6 +71,8 @@ a { color:var(--active); } ul.links { margin:8px 0 0; padding-left:18px; } [hidd
     </div>
     <div class="col">
       <section><h2>AI 조사 보고</h2><div id="report" class="lines" tabindex="0"></div>
+        <div class="ask" id="fix" hidden><p><b>사람이 고칠 것: <code id="setting"></code></b></p><p id="fixtext"></p>
+          <p class="muted">승인 버튼으로 낫지 않는 장애다. 사람이 값을 확인하고 직접 고친다.</p></div>
         <div class="ask" id="ask" hidden>
           <p><b>AI 제안: <span id="proposal"></span></b></p>
           <p id="requested"></p><button class="main" id="request" hidden>다시 요청</button>
@@ -168,6 +170,7 @@ function show(s) {
   $("rows").replaceChildren(...points.slice(-10).reverse().map(p => { const tr = el("tr"); tr.append(el("td", new Date(p[0]).toTimeString().slice(0, 8)), el("td", p[1] === null ? "체결 없음" : p[1].toFixed(2))); return tr; }));
   $("alerts").replaceChildren(...(s.alerts.length ? s.alerts.map(a => el("div", `▲ ${a.name} · ${a.at} 부터`, "v-bad")) : [el("div", "없음", "muted")]));
   lines("report", s.report.length ? s.report : [{ kind: "note", text: "아직 보고가 없다" }]); lines("closing", s.closing); $("closingbox").hidden = !s.closing.length;
+  $("fix").hidden = !s.guide; if (s.guide) { $("setting").textContent = s.guide.setting; $("fixtext").textContent = s.guide.fix; }
   $("ask").hidden = !s.proposal;
   if (s.proposal) { $("proposal").textContent = s.proposal.text; $("request").hidden = $("request").disabled = !s.proposal.can_request;
     $("asknote").textContent = s.proposal.real ? "승인하면 실행기가 연습 구역에서 정말로 실행한다. 실제 수집기는 바뀌지 않는다." : "이 장애에서는 시험 요청(서버가 검사만 함)으로 올린다. 원인은 사람이 치운다.";
