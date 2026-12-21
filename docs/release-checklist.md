@@ -59,17 +59,17 @@ Terraform(클라우드 자원을 코드로 만드는 도구) 모듈은 **배포 
 
 ## 6. 변경 기록과 알려진 한계
 
-- [ ] [CHANGELOG.md](../CHANGELOG.md) 의 0.1.0 에 날짜를 적고, 마지막 병합까지 반영했다
+- [x] [CHANGELOG.md](../CHANGELOG.md) 의 0.1.0 에 날짜를 적고, 마지막 병합까지 반영했다. 2026-12-21(이 점검 PR 에서)
 - [x] 알려진 한계가 [open-items](history/open-items.md) 와 맞다. 확인 2026-12-19(휴장일 한계를 CHANGELOG 에 더했다)
 - [x] 증거금률 값과 확인 날짜가 최신이다([margin-rates](history/margin-rates.md). 2026-12-19 사용자 확인, 다음 점검 2027-01-04. 태그가 그 뒤면 다시 본다)
 - [x] 알람 사각지대 두 가지(시작 뒤 체결 0, collector 지표 소실)를 v0.1 전에 고쳤다(2026-12-19, 알람 ①. [open-items](history/open-items.md))
-- [ ] collector 0대 알람 → AI 켜기 제안 → 승인 → 켜짐을 실제 클러스터에서 한 번 확인했다
+- [x] collector 0대 알람 → AI 켜기 제안 → 승인 → 켜짐을 실제 클러스터에서 한 번 확인했다. 2026-12-21 16:36~16:47: 0대로 내림 → 알람 22초 → AI 제안 17.5초 → 사람 승인 → 켜짐 확인 11.0초 → 알람 해소([ops-log](ops-log/2026-12-21-v01-release-drill.md)). 확인하지 못한 것: 야간장 개장(18:00) 뒤 KIS 구독(그때 접속하도록 닫혀 있었다)
 - [x] 증거금률이 그 달 값이다(`risk/src/main/resources/application.yml`, [margin-rates](history/margin-rates.md)). 확인 2026-12-19(12월 값)
 
 ## 7. 되돌리기
 
-- [x] 직전 배포의 이미지 태그를 적어 두었다(`deploy/gitops/values/*.yaml` 의 지금 값). 되돌리기는 그 태그로 되돌리는 PR 을 병합하는 것이다. collector 는 그 뒤 창 안에서 수동 동기화한다([deploy-argocd.md](deploy-argocd.md)). 2026-12-19 기록: collector·risk `ae23d42`(지금), 그 전 `e6ec0c8`
-- [ ] 태그를 달기 직전 백업이 PC 에 있다(`pull-backups.log`)
+- [x] 직전 배포의 이미지 태그를 적어 두었다(`deploy/gitops/values/*.yaml` 의 지금 값). 되돌리기는 그 태그로 되돌리는 PR 을 병합하는 것이다. collector 는 그 뒤 창 안에서 수동 동기화한다([deploy-argocd.md](deploy-argocd.md)). 2026-12-19 기록: collector·risk `ae23d42`(지금), 그 전 `e6ec0c8`. 2026-12-21 기록: collector `34f035c`(지금), 그 전 `ae23d42`. risk `1bc9425`(지금), 그 전 `ae23d42`
+- [x] 태그를 달기 직전 백업이 PC 에 있다(`pull-backups.log`). 2026-12-21 16:51 백업 2개를 PC 로 복사하고 sha256 이 맞다(그 전 마지막은 12/19 13:29였다). 자세한 것은 [security-checklist](security-checklist.md) 6번
 - [x] DB 구조(Flyway)가 바뀌었다면 옛 이미지가 새 구조에서 도는지 확인했다. 안 돌면 되돌리기는 백업 복원이다. 확인 2026-12-19: `e6ec0c8` 뒤로 `db/` 변경 없음
 - [ ] 잘못 단 태그는 지우지 않고 다음 패치 버전(0.1.1)을 낸다. 비밀값이 새었으면 태그와 상관없이 **키를 먼저 폐기**한다
 
