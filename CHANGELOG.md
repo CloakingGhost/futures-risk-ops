@@ -2,9 +2,9 @@
 
 버전마다 무엇이 바뀌었는지 적는다. 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 따른다. 괄호 안 숫자는 PR 번호다.
 
-## [0.1.0] - 미출시 (초안)
+## [0.1.0] - 2026-12-21
 
-태그를 다는 조건은 [docs/release-checklist.md](docs/release-checklist.md). 날짜는 태그를 달 때 적는다.
+태그를 다는 조건은 [docs/release-checklist.md](docs/release-checklist.md).
 
 ### 추가
 
@@ -25,6 +25,8 @@
 - 리플레이어, 연습 구역, 장애 주입 6종(#52~#54, #56)
 - 내 PC 에서 쓰는 방법 안내([docs/local-guide.md](docs/local-guide.md))
 - 사고 10종 평가 하네스(`chaos/eval`), 장애 주입 3종 추가, 보고에 내부·외부 구분과 런북 단계(#60). F6 은 데이터 부족으로 평가에서 뺐다
+- 연습 구역에 장애를 넣고 알람 → AI 보고 → 승인 요청까지 보는 데모 화면(`demo/`, Windows 실행기 `demo/run.cmd` 포함)(#68, #71)
+- AI 가 읽는 도구(MCP)의 기능·연결·사용법 안내([docs/mcp.md](docs/mcp.md), [흐름 그림](docs/mcp-flow.md)), 런북 경우 모음([docs/runbook-cases.md](docs/runbook-cases.md)), 포트폴리오 목차와 90일 로드맵([docs/portfolio/v4.md](docs/portfolio/v4.md), [docs/roadmap.md](docs/roadmap.md))(#71~#73)
 
 ### 고침
 
